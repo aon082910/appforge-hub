@@ -48,10 +48,26 @@ export async function startApp(projectId: string, projectDir: string): Promise<R
   const nodeModulesPath = path.join(RUNTIME_TEMPLATE_DIR, "node_modules");
   logs.set(projectId, []);
 
-  const proc = spawn(process.execPath, ["server.js"], {
+  // Generated code is written by an AI from a prompt, so it is treated as untrusted:
+  //  * it gets a minimal environment, never the server's own (AI keys, secrets);
+  //  * where Node supports it, the permission model limits it to its own project folder and the shared
+  //    modules, so it cannot read the admin database or other projects, and cannot start other processes.
+  const permissionArgs = process.allowedNodeEnvironmentFlags.has("--permission")
+    ? [
+        "--permission",
+        `--allow-fs-read=${projectDir}`,
+        `--allow-fs-read=${RUNTIME_TEMPLATE_DIR}`,
+        `--allow-fs-write=${projectDir}`,
+        // Newer Node versions also gate network access; the app has to listen on its port.
+        ...(process.allowedNodeEnvironmentFlags.has("--allow-net") ? ["--allow-net"] : []),
+      ]
+    : [];
+  const proc = spawn(process.execPath, [...permissionArgs, "server.js"], {
     cwd: projectDir,
     env: {
-      ...process.env,
+      PATH: process.env.PATH ?? "",
+      TZ: process.env.TZ ?? "UTC",
+      NODE_ENV: "production",
       PORT: String(port),
       NODE_PATH: nodeModulesPath,
       DB_PATH: path.join(projectDir, "data.sqlite"),

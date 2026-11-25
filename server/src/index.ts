@@ -18,8 +18,35 @@ const PUBLIC_PATHS = new Set([
 
 const app = Fastify({ logger: true });
 
-await app.register(cors, { origin: true, credentials: true });
+// Same-origin only: the web UI is served by this server. Set APPFORGE_CORS_ORIGIN (comma separated) to allow others.
+const corsOrigins = (process.env.APPFORGE_CORS_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean);
+await app.register(cors, { origin: corsOrigins.length ? corsOrigins : false, credentials: true });
 await app.register(cookie);
+
+// The admin API is for the admin UI only. Generated apps run on this same origin under /preview/, so a request to
+// /api/ that comes from a preview page, or from another site, is refused.
+app.addHook("onRequest", async (req, reply) => {
+  if (!req.url.startsWith("/api/")) return;
+  const referer = String(req.headers.referer ?? "");
+  const origin = String(req.headers.origin ?? "");
+  let fromPreview = false;
+  try {
+    fromPreview = !!referer && new URL(referer).pathname.startsWith("/preview/");
+  } catch {
+    /* bad referer: ignore */
+  }
+  let foreignOrigin = false;
+  if (origin) {
+    try {
+      foreignOrigin = new URL(origin).host !== req.headers.host && !corsOrigins.includes(origin);
+    } catch {
+      foreignOrigin = true;
+    }
+  }
+  if (fromPreview || foreignOrigin) {
+    return reply.code(403).send({ error: "Not allowed from this page" });
+  }
+});
 
 app.addHook("onRequest", async (req, reply) => {
   const guarded = req.url.startsWith("/api/") || req.url.startsWith("/preview/");

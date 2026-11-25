@@ -19,12 +19,20 @@ export async function previewRoutes(app: FastifyInstance) {
 
     const headers = { ...req.headers };
     delete headers.host;
+    // The generated app never sees the admin's login cookie or credentials.
+    delete headers.cookie;
+    delete headers.authorization;
 
     await new Promise<void>((resolve) => {
       const proxyReq = http.request(
         { host: "127.0.0.1", port, path: subPath, method: req.method, headers },
         (proxyRes) => {
-          reply.raw.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+          const out = { ...proxyRes.headers };
+          // A generated app must not be able to set cookies on the admin origin.
+          delete out["set-cookie"];
+          out["x-content-type-options"] = "nosniff";
+          out["referrer-policy"] = "unsafe-url"; // lets the admin API recognise requests that came from a preview page
+          reply.raw.writeHead(proxyRes.statusCode || 502, out);
           proxyRes.pipe(reply.raw);
           proxyRes.on("end", resolve);
         }
