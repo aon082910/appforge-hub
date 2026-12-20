@@ -1,4 +1,4 @@
-// Vendored from aon082910/aon-signin node/limit.js, AoN Sign-In Spec 1.0.1 (tag v1.0.1, commit 92eb229).
+// Vendored from aon082910/aon-signin node/limit.js, AoN Sign-In Spec 1.0.2 (tag v1.0.2, commit e1d5e4d).
 // Do not edit here: fix it in aon-signin and copy it in again together with testdata/cases.json.
 
 // Failed sign-in counter (S-RATE-1, S-RATE-2). Port of go/signin/limit.go.

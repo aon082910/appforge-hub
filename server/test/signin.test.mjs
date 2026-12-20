@@ -1,4 +1,4 @@
-// AoN Sign-In Spec 1.0.1 rules as the hub applies them: first login, cloudflared not local, sessions,
+// AoN Sign-In Spec 1.0.2 rules as the hub applies them: first login, cloudflared not local, sessions,
 // cross-site writes, rate limit, reset-password, and the upgrade from hub 0.1.x (bcrypt + JWT).
 import test from "node:test";
 import assert from "node:assert/strict";
