@@ -1,4 +1,4 @@
-// Sign-in routes of the hub (AoN Sign-In Spec 1.0.1). Helpers and rule notes: ../auth/signin.ts.
+// Sign-in routes of the hub (AoN Sign-In Spec 1.0.2). Helpers and rule notes: ../auth/signin.ts.
 import type { FastifyInstance } from "fastify";
 import { db } from "../db/index.js";
 import {

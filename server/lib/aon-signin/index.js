@@ -1,4 +1,4 @@
-// Vendored from aon082910/aon-signin node/index.js, AoN Sign-In Spec 1.0.1 (tag v1.0.1, commit 92eb229).
+// Vendored from aon082910/aon-signin node/index.js, AoN Sign-In Spec 1.0.2 (tag v1.0.2, commit e1d5e4d).
 // Do not edit here: fix it in aon-signin and copy it in again together with testdata/cases.json.
 
 // aon-signin: Node reference module of the AoN Sign-In Spec (SPEC.md in the repo root).
@@ -9,6 +9,7 @@ export {
   verify,
   verifyDummy,
   checkPolicy,
+  argon2Backend,
   ARGON_MEMORY,
   ARGON_TIME,
   ARGON_THREADS,

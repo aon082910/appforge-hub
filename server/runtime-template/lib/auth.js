@@ -1,5 +1,5 @@
 // appforge-auth: 2
-// Sign-in for generated apps, following the AoN Sign-In Spec 1.0.1 (module in ./aon-signin, rule IDs S-...).
+// Sign-in for generated apps, following the AoN Sign-In Spec 1.0.2 (module in ./aon-signin, rule IDs S-...).
 // Do not rewrite this file in an app; call it:
 //
 //   const auth = require('./lib/auth');

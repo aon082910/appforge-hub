@@ -1,4 +1,4 @@
-// Typed access to the vendored AoN Sign-In module (server/lib/aon-signin, spec 1.0.1).
+// Typed access to the vendored AoN Sign-In module (server/lib/aon-signin, spec 1.0.2).
 // The module is plain JavaScript with JSDoc types; tsc does not read it (it lives outside rootDir),
 // so the parts the hub uses are typed here. The relative path is the same from src/ and dist/.
 // @ts-ignore: vendored JavaScript without a .d.ts, typed by SigninModule below
