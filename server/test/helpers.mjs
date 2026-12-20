@@ -37,6 +37,24 @@ export async function startHub({ port, dataDir, env = {} }) {
   throw new Error("server did not start:\n" + hub.log);
 }
 
+/**
+ * Linux only: the signal masks and each thread's name, state and wait channel of a process that ignored SIGTERM,
+ * so a CI log shows whether the signal is still pending, blocked, or was handled and the exit then stalled.
+ */
+function procState(pid) {
+  try {
+    const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
+    let out = status.split("\n").filter((l) => /^(State|Threads|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt):/.test(l)).join("\n") + "\n";
+    for (const tid of fs.readdirSync(`/proc/${pid}/task`)) {
+      const read = (f) => fs.readFileSync(`/proc/${pid}/task/${tid}/${f}`, "utf8").trim();
+      out += `thread ${tid} ${read("comm")} state ${read("stat").split(") ")[1]?.[0]} wchan ${read("wchan")}\n`;
+    }
+    return out;
+  } catch {
+    return "";
+  }
+}
+
 export class Hub {
   constructor(proc, base, dataDir) {
     this.proc = proc;
@@ -70,8 +88,9 @@ export class Hub {
       clearTimeout(timer);
       if (late) {
         console.error(
-          `hub pid ${proc.pid} (${this.base}) did not exit ${graceMs} ms after SIGTERM; sending SIGKILL. Log tail:\n` +
-            this.log.slice(-2000)
+          `hub pid ${proc.pid} (${this.base}) did not exit ${graceMs} ms after SIGTERM; sending SIGKILL.\n` +
+            procState(proc.pid) +
+            `Log tail:\n${this.log.slice(-2000)}`
         );
         proc.kill("SIGKILL");
         await exited;
