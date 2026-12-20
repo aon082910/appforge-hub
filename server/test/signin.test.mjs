@@ -1,4 +1,4 @@
-// AoN Sign-In Spec 1.0.2 rules as the hub applies them: first login, cloudflared not local, sessions,
+// AoN Sign-In Spec 2.0.1 rules as the hub applies them: first login, cloudflared not local, sessions,
 // cross-site writes, rate limit, reset-password, and the upgrade from hub 0.1.x (bcrypt + JWT).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -21,7 +21,7 @@ test("new install: AUTH_USERNAME account, setup code only in the log, local only
   t.after(() => hub.stop());
   const code = await hub.hubCode();
   const status = await hub.api("GET", "/api/auth/status");
-  assert.deepEqual(status.json, { setupRequired: true, setupLocal: true });
+  assert.deepEqual(status.json, { setupRequired: true, setupLocal: true, ssoEnabled: false });
   assert.doesNotMatch(status.text, new RegExp(code), "S-SETUP-3: the code is never in an answer");
 
   const body = { username: "joseph", code, password: PASSWORD, repeat: PASSWORD };

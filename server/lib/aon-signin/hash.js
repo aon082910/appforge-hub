@@ -1,4 +1,4 @@
-// Vendored from aon082910/aon-signin node/hash.js, AoN Sign-In Spec 1.0.2 (tag v1.0.2, commit e1d5e4d).
+// Vendored from aon082910/aon-signin node/hash.js, AoN Sign-In Spec 2.0.1 (tag v2.0.1, commit 9910205).
 // Do not edit here: fix it in aon-signin and copy it in again together with testdata/cases.json.
 
 // Password hashing for the AoN Sign-In Spec (SPEC.md in the repo root).
@@ -173,14 +173,20 @@ export async function verifyDummy(pw) {
  * needsRehash is true when the hash should be replaced with hashPassword(pw) after a successful
  * sign-in (S-PASS-3). A broken or unknown hash gives { ok: false }. It throws only when a package it
  * needs is missing (error code 'AON_SIGNIN_MISSING_PACKAGE'), so a setup mistake is not taken for a wrong password.
+ *
+ * With maxCost (S-PASS-6, S-PASS-7: the stored hash may come from code the app does not trust), only
+ * argon2id is accepted, and a hash whose memory, time or threads is above maxCost, or whose salt or key
+ * is longer than 64 bytes, gives { ok: false } before any cost is spent.
  * @param {string} pw
  * @param {string} stored
+ * @param {{ maxCost?: { memory: number, time: number, threads: number } }} [options]
  * @returns {Promise<{ ok: boolean, needsRehash: boolean }>}
  */
-export async function verify(pw, stored) {
+export async function verify(pw, stored, { maxCost } = {}) {
   const no = { ok: false, needsRehash: false };
   if (typeof pw !== 'string' || typeof stored !== 'string') return no;
   if (Buffer.byteLength(pw, 'utf8') > MAX_PASSWORD_LEN * 4) return no;
+  if (maxCost && !withinCost(stored, maxCost)) return no;
   try {
     if (stored.startsWith('$argon2id$')) return await verifyArgon(pw, stored);
     if (/^\$2[aby]\$/.test(stored)) {
@@ -198,6 +204,23 @@ export async function verify(pw, stored) {
     return no;
   }
   return no;
+}
+
+/**
+ * Whether stored is an argon2id hash within maxCost (S-PASS-7).
+ * @param {string} stored
+ * @param {{ memory: number, time: number, threads: number }} maxCost
+ */
+function withinCost(stored, maxCost) {
+  const parts = stored.split('$');
+  if (!stored.startsWith('$argon2id$') || parts.length !== 6) return false;
+  const mtp = params(parts[3], ['m', 't', 'p']);
+  if (!mtp) return false;
+  const [m, t, p] = mtp;
+  if (m > maxCost.memory || t > maxCost.time || p > maxCost.threads) return false;
+  const salt = decodeB64(parts[4]);
+  const key = decodeB64(parts[5]);
+  return Boolean(salt && key && salt.length <= 64 && key.length <= 64);
 }
 
 /**

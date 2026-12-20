@@ -20,7 +20,7 @@ test.before(async () => {
 test.after(() => hub.stop());
 
 test("before setup: setup is required and the API is closed", async () => {
-  assert.deepEqual((await api("GET", "/api/auth/status")).json, { setupRequired: true, setupLocal: true });
+  assert.deepEqual((await api("GET", "/api/auth/status")).json, { setupRequired: true, setupLocal: true, ssoEnabled: false });
   for (const url of ["/api/projects", "/api/settings", "/api/auth/me", "/preview/abc/"]) {
     assert.equal((await api("GET", url)).status, 401, url);
   }
@@ -38,8 +38,11 @@ test("setup claims the one admin with the setup code and cannot be run again", a
     body: { username: "aon0829", code, password: "a-long-password-123", repeat: "a-long-password-123" },
   });
   assert.equal(s.status, 200, s.text);
-  assert.deepEqual((await api("GET", "/api/auth/me")).json, { username: "aon0829" });
-  assert.deepEqual((await api("GET", "/api/auth/status")).json, { setupRequired: false, setupLocal: true });
+  assert.deepEqual((await api("GET", "/api/auth/me")).json, {
+    username: "aon0829",
+    security: { sessionKind: "password", totp: false, backupCodesLeft: 0, ssoBound: false, ssoEnabled: false },
+  });
+  assert.deepEqual((await api("GET", "/api/auth/status")).json, { setupRequired: false, setupLocal: true, ssoEnabled: false });
 
   // A second setup, with or without a session, does not create another admin.
   const again = { username: "eve", code, password: "eves-password-123", repeat: "eves-password-123" };

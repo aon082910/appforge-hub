@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { SecurityPanel } from "./SecurityPanel";
 
 const PROVIDERS = [
   { value: "none", label: "None (disabled)" },
@@ -174,6 +175,9 @@ export function SettingsPage() {
           </button>
         </div>
       </form>
+      <div className="-mx-8 pt-8">
+        <SecurityPanel />
+      </div>
     </div>
   );
 }

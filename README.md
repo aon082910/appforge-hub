@@ -24,6 +24,12 @@ Image: [allornothing/appforge-hub](https://hub.docker.com/r/allornothing/appforg
 | `AUTH_USERNAME` | `aon0829` | Username of the first account. Used only when the database has no account yet |
 | `TRUSTED_PROXIES` | empty | Comma list of reverse-proxy IPs or CIDRs whose forwarding headers are trusted. Leave empty for a Cloudflare tunnel (see below) |
 | `CORS_ORIGINS` | empty | Extra full origins allowed to call the API with the session cookie (old name `APPFORGE_CORS_ORIGIN` still works) |
+| `APPFORGE_KEY_FILE` | `/config/totp.key` | Key file for the authenticator secret (made at first start; back it up with `/config`) |
+| `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Empty: single sign-on is off |
+| `OIDC_CLIENT_ID` | empty | The hub's client ID at the provider |
+| `OIDC_CLIENT_SECRET` | empty | The hub's client secret at the provider (sent as `client_secret_post`) |
+| `OIDC_REDIRECT_URL` | empty | Full callback address registered at the provider: `https://<hub address>/api/auth/oidc/callback` |
+| `OIDC_PROVIDER_2FA` | off | `on` only when the provider asks for its own second factor for the hub (see below) |
 
 `APPFORGE_SECRET` and the `session-secret` file in `/config` are no longer used (0.2.0 stores sessions in the database).
 
@@ -33,7 +39,11 @@ Image: [allornothing/appforge-hub](https://hub.docker.com/r/allornothing/appforg
 2. Open the web UI **from your local network** (not through the Cloudflare tunnel). Enter the username (`aon0829` unless you set `AUTH_USERNAME`), the setup code and a new password of at least 12 characters, twice.
 3. The code works once. A wrong code five times makes a new one (it shows in the log). Restarting the container also prints a new code while the account has no password.
 
-Forgot the password: run `docker exec appforge-hub /entrypoint.sh node dist/cli.js reset-password` (add a username to reset another account). It clears the password and signs out every session; the log shows a new setup code within a minute. Then repeat step 2.
+Forgot the password: run `docker exec appforge-hub /entrypoint.sh node dist/cli.js reset-password` (add a username to reset another account). It clears the password, removes the second step and the single sign-on link, and signs out every session; the log shows a new setup code within a minute. Then repeat step 2.
+
+**Second step.** In **Settings > Second step**, scan the QR code with an authenticator app (Aegis, 2FAS, Google Authenticator and others), enter its code, and save the 10 backup codes shown once. Signing in then asks for the password and a code from the app (or a backup code, each works once). Turning it off or making new backup codes asks for the password and a code. The secret is encrypted with the key in `/config/totp.key` (`APPFORGE_KEY_FILE`): back it up with `/config`. If it is lost, sign in with a backup code, or use `reset-password`.
+
+**Single sign-on (OpenID Connect).** Off by default. It turns on when `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URL` are set (plus `OIDC_CLIENT_SECRET` for a confidential client); the sign-in page then shows **Sign in with single sign-on**. The hub never makes an account from single sign-on and never matches one by name: turn on the second step, then in **Settings > Second step** enter the password and a current code and choose **Link single sign-on to this account**. After that the hub's account may sign in either way. By default the hub still asks for its own code after single sign-on; set `OIDC_PROVIDER_2FA=on` only if the hub's client at the provider requires the provider's own second factor (Authelia: `authorization_policy: two_factor`). An Authelia client for the hub uses `redirect_uris: [https://<hub address>/api/auth/oidc/callback]`, `scopes: [openid, profile]` and `token_endpoint_auth_method: client_secret_post`; keep the provider reachable from the container and out of Cloudflare Access.
 
 Behind a Cloudflare tunnel, the tunnel connects from `127.0.0.1` or the Docker bridge and adds forwarding headers, so those requests never count as local and cannot use the setup code. Do not set an "HTTP Host Header" override on the tunnel route, or every sign-in gets 403. A reverse proxy that rewrites `Host` must be listed in `TRUSTED_PROXIES` and send `X-Forwarded-Host`.
 
@@ -44,6 +54,8 @@ Back up `/config` first (on Unraid: copy `/mnt/user/appdata/appforge-hub`). 0.2.
 ## Sign-in in generated apps
 
 Apps made with 0.2.0 or later get the same sign-in: their first account is `AUTH_USERNAME`, claimed with a setup code that appears in **the hub's** log (`app "<name>" (<id>) first login setup code ...`), from the local network only. Each app has its own accounts and its own `/signin` page; an admin can add users, and self-registration stays off unless the admin turns it on. Passwords are hashed by the hub (argon2id), because generated apps run in a sandbox that blocks native modules.
+
+Generated apps do not get the second step or single sign-on: those are for the hub's own account.
 
 Apps made before 0.2.0 keep their old login code and keep working unchanged. They do not get the new sign-in by rebuilding the image: create a new project and ask for the app again (or copy its files over) to move it to the new sign-in.
 

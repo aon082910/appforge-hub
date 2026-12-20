@@ -62,6 +62,8 @@ export class Hub {
     this.dataDir = dataDir;
     this.log = "";
     this.cookie = "";
+    /** Other cookies of the hub (the second-step and single sign-on cookies), sent back like a browser. */
+    this.jar = new Map();
     const take = (d) => {
       this.log += d.toString();
       if (process.env.TEST_VERBOSE) process.stdout.write(d);
@@ -131,7 +133,8 @@ export class Hub {
    */
   async api(method, url, { body, headers = {}, auth = true, raw = false } = {}) {
     const h = { ...(body !== undefined ? { "content-type": "application/json" } : { "x-aon-request": "1" }) };
-    if (auth && this.cookie) h.cookie = this.cookie;
+    const sent = [auth ? this.cookie : "", ...[...this.jar].map(([k, v]) => `${k}=${v}`)].filter(Boolean);
+    if (sent.length) h.cookie = sent.join("; ");
     const r = await fetch(this.base + url, {
       method,
       headers: { ...h, ...headers },
@@ -147,8 +150,15 @@ export class Hub {
       /* not json */
     }
     const sc = r.headers.get("set-cookie");
-    if (auth && sc && sc.startsWith("appforge_session=")) this.cookie = sc.split(";")[0];
-    return { status: r.status, json, text, buf, headers: r.headers, setCookie: sc };
+    for (const line of r.headers.getSetCookie()) {
+      const m = /^([^=]+)=([^;]*)/.exec(line);
+      if (!m) continue;
+      if (m[1] === "appforge_session") {
+        if (auth) this.cookie = m[2] ? `appforge_session=${m[2]}` : "";
+      } else if (m[2]) this.jar.set(m[1], m[2]);
+      else this.jar.delete(m[1]);
+    }
+    return { status: r.status, json, text, buf, headers: r.headers, setCookie: sc, location: r.headers.get("location") ?? "" };
   }
 
   /** Claims the hub's first account with the logged setup code. */

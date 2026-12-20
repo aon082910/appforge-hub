@@ -9,19 +9,26 @@ import { previewRoutes } from "./routes/preview.js";
 import { projectRoutes } from "./routes/projects.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { stopAll } from "./runtime/runner.js";
+import { loadKey } from "./auth/secondStep.js";
+import { warmUp } from "./auth/sso.js";
 
 const PORT = Number(process.env.PORT || 8000);
 const PUBLIC_PATHS = new Set([
   "/api/auth/status",
   "/api/auth/setup",
   "/api/auth/login",
+  "/api/auth/login/code",
   "/api/auth/logout",
+  "/api/auth/oidc/start",
+  "/api/auth/oidc/callback",
 ]);
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // AoN Sign-In: a new install gets the AUTH_USERNAME account with no password, and the log shows its setup code.
 seedFirstAccount();
 ensureSetupCode();
+loadKey(); // the key file for authenticator secrets (S-2FA-2), made at the first start
+await warmUp();
 
 const app = Fastify({ logger: true });
 
@@ -29,6 +36,14 @@ const app = Fastify({ logger: true });
 // comma separated) to allow others.
 await app.register(cors, { origin: corsOrigins.length ? corsOrigins : false, credentials: true });
 await app.register(cookie);
+
+// AoN Sign-In S-CSRF-6: pages that post send Referrer-Policy: same-origin, never no-referrer (a browser on a
+// plain-HTTP LAN address sends no Sec-Fetch-Site, so the write check relies on a real Origin). Answers that set
+// their own policy keep it: preview pages send unsafe-url so the admin API can tell requests from a preview.
+app.addHook("onSend", async (_req, reply, payload) => {
+  if (!reply.hasHeader("referrer-policy")) reply.header("referrer-policy", "same-origin");
+  return payload;
+});
 
 // The admin API is for the admin UI only. Generated apps run on this same origin under /preview/, so a request to
 // /api/ that comes from a preview page, or from another site, is refused.
