@@ -27,14 +27,32 @@ export async function startHub({ port, dataDir, env = {} }) {
   const hub = new Hub(proc, `http://127.0.0.1:${port}`, dataDir);
   for (let i = 0; i < 240; i++) {
     try {
-      await fetch(hub.base + "/api/auth/status");
+      await fetch(hub.base + "/api/auth/status", { signal: AbortSignal.timeout(2000) });
       return hub;
     } catch {
       await new Promise((r) => setTimeout(r, 250));
     }
   }
-  proc.kill();
+  await hub.stop();
   throw new Error("server did not start:\n" + hub.log);
+}
+
+/**
+ * Linux only: the signal masks and each thread's name, state and wait channel of a process that ignored SIGTERM,
+ * so a CI log shows whether the signal is still pending, blocked, or was handled and the exit then stalled.
+ */
+function procState(pid) {
+  try {
+    const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
+    let out = status.split("\n").filter((l) => /^(State|Threads|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt):/.test(l)).join("\n") + "\n";
+    for (const tid of fs.readdirSync(`/proc/${pid}/task`)) {
+      const read = (f) => fs.readFileSync(`/proc/${pid}/task/${tid}/${f}`, "utf8").trim();
+      out += `thread ${tid} ${read("comm")} state ${read("stat").split(") ")[1]?.[0]} wchan ${read("wchan")}\n`;
+    }
+    return out;
+  } catch {
+    return "";
+  }
 }
 
 export class Hub {
@@ -52,10 +70,34 @@ export class Hub {
     proc.stderr.on("data", take);
   }
 
-  stop() {
-    this.proc.kill();
-    this.proc.stdout.destroy();
-    this.proc.stderr.destroy();
+  /**
+   * Ends the hub and resolves once its process has exited. A child that is still running keeps the test file's
+   * process alive, and `node --test` waits for that file forever (CI run 50637178338 hung for 47 minutes after
+   * all tests passed). So: SIGTERM, wait up to `graceMs`, then SIGKILL, and say so loudly in the test output.
+   */
+  async stop(graceMs = 5000) {
+    const proc = this.proc;
+    if (proc.exitCode === null && proc.signalCode === null) {
+      const exited = new Promise((resolve) => proc.once("exit", resolve));
+      proc.kill("SIGTERM");
+      let timer;
+      const late = await Promise.race([
+        exited.then(() => false),
+        new Promise((resolve) => (timer = setTimeout(() => resolve(true), graceMs))),
+      ]);
+      clearTimeout(timer);
+      if (late) {
+        console.error(
+          `hub pid ${proc.pid} (${this.base}) did not exit ${graceMs} ms after SIGTERM; sending SIGKILL.\n` +
+            procState(proc.pid) +
+            `Log tail:\n${this.log.slice(-2000)}`
+        );
+        proc.kill("SIGKILL");
+        await exited;
+      }
+    }
+    proc.stdout.destroy();
+    proc.stderr.destroy();
   }
 
   /** The newest setup code the hub logged for itself, waiting up to 10 s for one after `since` (log length). */

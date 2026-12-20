@@ -9,6 +9,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The whole job takes about one minute. A hang must fail, not run for the 6-hour default.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -28,4 +30,5 @@ jobs:
 
       - name: Run server tests
         working-directory: server
+        timeout-minutes: 10
         run: npm test
