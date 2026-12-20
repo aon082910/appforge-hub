@@ -1,4 +1,4 @@
-// Vendored from aon082910/aon-signin node/net.js, AoN Sign-In Spec 1.0.2 (tag v1.0.2, commit e1d5e4d).
+// Vendored from aon082910/aon-signin node/net.js, AoN Sign-In Spec 2.0.1 (tag v2.0.1, commit 9910205).
 // Do not edit here: fix it in aon-signin and copy it in again together with testdata/cases.json.
 
 // Client address, trusted proxies, "local", HTTPS detection, proxy-header sign-in and Origin checks
@@ -374,12 +374,15 @@ export class Proxies {
    * - Sec-Fetch-Site other than same-origin or none fails, unless Origin is allowed (S-CSRF-4).
    * - A present Origin must pass checkOrigin (S-CSRF-1); a match is enough, so HTML forms work.
    * - Origin "null" passes only with Sec-Fetch-Site same-origin or none (S-CSRF-6).
-   * - With neither header, the request must send JSON or X-AoN-Request: 1 (S-CSRF-2).
+   * - With neither header, the request must send JSON or X-AoN-Request: 1 (S-CSRF-2), or one of the app's
+   *   scriptHeaders (S-CSRF-7, for example ['X-Mail-Hub']) with a non-empty value. Names a page can send
+   *   without a CORS preflight (Accept, Accept-Language, Content-Language, Content-Type, Range) are ignored.
    * Requests authenticated by a bearer token (no cookie) skip this check (S-CSRF-3).
    * @param {RequestInfo} req
    * @param {string[]} [allowed]
+   * @param {{ scriptHeaders?: string[] }} [options]
    */
-  checkWrite(req, allowed = []) {
+  checkWrite(req, allowed = [], { scriptHeaders = [] } = {}) {
     if (SAFE_METHODS.has(String(req.method ?? 'GET').toUpperCase())) return true;
     const origin = getHeader(req.headers, 'origin');
     const site = getHeader(req.headers, 'sec-fetch-site');
@@ -391,9 +394,53 @@ export class Proxies {
     if (origin !== '') return this.checkOrigin(req, allowed);
     if (site !== '') return true;
     const ct = getHeader(req.headers, 'content-type').toLowerCase();
-    return ct.startsWith('application/json') || getHeader(req.headers, 'x-aon-request') === '1';
+    if (ct.startsWith('application/json') || getHeader(req.headers, 'x-aon-request') === '1') return true;
+    return scriptHeaders.some(
+      (name) => !CORS_SAFELISTED.has(String(name).trim().toLowerCase()) && getHeader(req.headers, name).trim() !== '',
+    );
   }
 }
+
+/** Headers a page may send without a CORS preflight (S-CSRF-7). */
+const CORS_SAFELISTED = new Set(['', 'accept', 'accept-language', 'content-language', 'content-type', 'range']);
+
+/** Headers whose presence means a proxy may have forwarded the request (S-NET-7). Lower case. */
+export const MACHINE_HEADERS = [...FORWARDING_HEADERS, 'x-forwarded-host', 'x-forwarded-proto', 'via'];
+
+/**
+ * Whether a header is present at all (even empty).
+ * @param {HeadersLike | undefined | null} headers
+ * @param {string} name
+ */
+function hasHeader(headers, name) {
+  if (!headers) return false;
+  if (typeof headers.get === 'function') return /** @type {any} */ (headers).has?.(name) ?? headers.get(name) !== null;
+  const lower = name.toLowerCase();
+  return Object.keys(headers).some((k) => k.toLowerCase() === lower && /** @type {any} */ (headers)[k] !== undefined);
+}
+
+/**
+ * Whether the request comes from this machine (S-NET-7): a loopback peer and none of MACHINE_HEADERS,
+ * whatever TRUSTED_PROXIES says. Use it, never local, for "this machine may skip sign-in".
+ * @param {string} remoteAddr
+ * @param {HeadersLike} headers
+ */
+export function isMachine(remoteAddr, headers) {
+  const a = parseIP(peerIP(remoteAddr));
+  if (!a || !contains(LOOPBACK_V4, { ...a, zone: '' }) && !contains(LOOPBACK_V6, { ...a, zone: '' })) return false;
+  return !MACHINE_HEADERS.some((n) => hasHeader(headers, n));
+}
+
+/**
+ * isMachine for a RequestInfo (fromNode(req)).
+ * @param {RequestInfo} req
+ */
+export function machineOf(req) {
+  return isMachine(req.remoteAddr, req.headers);
+}
+
+const LOOPBACK_V4 = /** @type {Prefix} */ (parsePrefix('127.0.0.0/8'));
+const LOOPBACK_V6 = /** @type {Prefix} */ (parsePrefix('::1/128'));
 
 /**
  * Whether origin is one of the allowed full origins (CORS_ORIGINS), ignoring case and trailing slashes.

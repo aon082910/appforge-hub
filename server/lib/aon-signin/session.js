@@ -1,4 +1,4 @@
-// Vendored from aon082910/aon-signin node/session.js, AoN Sign-In Spec 1.0.2 (tag v1.0.2, commit e1d5e4d).
+// Vendored from aon082910/aon-signin node/session.js, AoN Sign-In Spec 2.0.1 (tag v2.0.1, commit 9910205).
 // Do not edit here: fix it in aon-signin and copy it in again together with testdata/cases.json.
 
 // Session and API tokens and the session cookie (S-SESS-*, S-TOK-1). Port of go/signin/session.go.

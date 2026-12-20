@@ -1,7 +1,7 @@
 # aon-signin (vendored)
 
-Copy of the Node module from the private repo `aon082910/aon-signin`, AoN Sign-In Spec 1.0.2
-(tag `v1.0.2`, commit `e1d5e4d`). Files: `node/*.js`, `node/package.json` and
+Copy of the Node module from the private repo `aon082910/aon-signin`, AoN Sign-In Spec 2.0.1
+(tag `v2.0.1`, commit `9910205`). Files: `node/*.js`, `node/package.json` and
 `conformance/cases.json` (as `testdata/cases.json`).
 
 The only change from the tag is the two-line header comment at the top of each `.js` file.
