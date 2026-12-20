@@ -15,7 +15,7 @@ import { signin, SIGNIN_MODULE_DIR } from "../auth/aon-signin.js";
 
 const MODULE_SRC = fileURLToPath(SIGNIN_MODULE_DIR);
 /** The files an app needs: the module without its tests. */
-const MODULE_FILES = ["index.js", "hash.js", "setup.js", "net.js", "session.js", "limit.js", "package.json", "VENDORED.md"];
+const MODULE_FILES = ["index.js", "hash.js", "setup.js", "net.js", "session.js", "limit.js", "totp.js", "step.js", "oidc.js", "package.json", "VENDORED.md"];
 
 /** Copies the hub's vendored module into <projectDir>/lib/aon-signin (made when the project is scaffolded). */
 export function copySigninModule(projectDir: string) {
@@ -53,17 +53,11 @@ const MAX_INPUT = signin.MAX_PASSWORD_LEN * 4; // the module's own upper bound f
 const isText = (v: unknown, max: number): v is string => typeof v === "string" && Buffer.byteLength(v, "utf8") <= max;
 const CODE_SHAPE = /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/;
 
-// An app only ever stores hashes the hub made for it (argon2id, m=19456, t=2, p=1). The module itself accepts
-// any cost written in a hash, and the app's code is AI-written: a crafted hash with a huge memory or time cost
-// (or a bcrypt cost of 31) would make the hub allocate gigabytes or hold both work slots for hours. So the hub
-// verifies only argon2id hashes with bounded costs and answers "no match" for anything else.
-const APP_HASH = /^\$argon2id\$v=19\$m=(\d{1,6}),t=(\d{1,2}),p=(\d{1,2})\$[A-Za-z0-9+/]{11,64}\$[A-Za-z0-9+/]{16,128}$/;
-function boundedAppHash(stored: string): boolean {
-  const m = APP_HASH.exec(stored);
-  if (!m) return false;
-  const [mem, time, par] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  return mem >= 8 && mem <= 65536 && time >= 1 && time <= 4 && par >= 1 && par <= 4;
-}
+// An app only ever stores hashes the hub made for it (argon2id, m=19456, t=2, p=1). The app's code is
+// AI-written: a crafted hash with a huge memory or time cost (or a bcrypt cost of 31) would make the hub allocate
+// gigabytes or hold both work slots for hours. So the hub verifies with the module's bounded verify (S-PASS-7):
+// only argon2id within APP_MAX_COST, anything else is "no match" before any cost is spent.
+const APP_MAX_COST = { memory: 65536, time: 4, threads: 4 };
 
 // At most 10 setup-code log lines per app in 10 minutes, so an app cannot flood the hub's log. A real app makes
 // one code per start, reset or 5 wrong tries; restarting the app starts a new window.
@@ -89,10 +83,8 @@ async function run(op: string, args: unknown[], projectId: string): Promise<unkn
       return limited(() => signin.hashPassword(args[0] as string));
     }
     case "verify": {
-      if (!isText(args[0], MAX_INPUT) || !isText(args[1], 1024) || !boundedAppHash(args[1])) {
-        return { ok: false, needsRehash: false };
-      }
-      return limited(() => signin.verify(args[0] as string, args[1] as string));
+      if (!isText(args[0], MAX_INPUT) || !isText(args[1], 1024)) return { ok: false, needsRehash: false };
+      return limited(() => signin.verify(args[0] as string, args[1] as string, { maxCost: APP_MAX_COST }));
     }
     case "dummy": {
       if (!isText(args[0], MAX_INPUT)) return null;

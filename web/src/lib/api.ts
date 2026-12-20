@@ -5,7 +5,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed: ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed: ${res.status}`), { body: data });
   return data as T;
 }
 
@@ -13,6 +13,16 @@ export interface AuthStatus {
   setupRequired: boolean;
   /** The setup form works only from the local network (AoN Sign-In S-SETUP-6). */
   setupLocal: boolean;
+  /** Single sign-on is set up (AoN Sign-In 2.0.1, section 11). */
+  ssoEnabled: boolean;
+}
+
+export interface Security {
+  sessionKind: "password" | "sso";
+  totp: boolean;
+  backupCodesLeft: number;
+  ssoBound: boolean;
+  ssoEnabled: boolean;
 }
 
 export interface Settings {
@@ -65,7 +75,20 @@ export const api = {
   setup: (username: string, code: string, password: string, repeat: string) =>
     request("/api/auth/setup", { method: "POST", body: JSON.stringify({ username, code, password, repeat }) }),
   login: (username: string, password: string) =>
-    request("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+    request<{ ok?: boolean; secondStep?: boolean }>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  loginCode: (code: string) => request("/api/auth/login/code", { method: "POST", body: JSON.stringify({ code }) }),
+  security: () => request<{ username: string; security: Security }>("/api/auth/me").then((r) => r.security),
+  twoStepBegin: () => request<{ secret: string; uri: string; qr: string | null }>("/api/auth/2fa/begin", { method: "POST", body: "{}" }),
+  twoStepEnable: (code: string) =>
+    request<{ backupCodes: string[] }>("/api/auth/2fa/enable", { method: "POST", body: JSON.stringify({ code }) }),
+  twoStepDisable: (password: string, code: string) =>
+    request("/api/auth/2fa/disable", { method: "POST", body: JSON.stringify({ password, code }) }),
+  backupCodes: (password: string, code: string) =>
+    request<{ backupCodes: string[] }>("/api/auth/2fa/backup-codes", { method: "POST", body: JSON.stringify({ password, code }) }),
+  ssoLink: (password: string, code: string) =>
+    request<{ url: string }>("/api/auth/oidc/link", { method: "POST", body: JSON.stringify({ password, code }) }),
+  ssoUnlink: (password: string, code: string) =>
+    request("/api/auth/oidc/unlink", { method: "POST", body: JSON.stringify({ password, code }) }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
   me: () => request<{ username: string }>("/api/auth/me"),
 

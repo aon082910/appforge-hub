@@ -41,6 +41,14 @@ in AppForge Hub's Settings set provider = Ollama and base URL to
 | `AUTH_USERNAME` | `aon0829` | First account's username (only used on an empty database) |
 | `TRUSTED_PROXIES` | empty | Reverse-proxy IPs/CIDRs whose forwarding headers are trusted. Leave empty with the Cloudflare tunnel: tunnel traffic then never counts as local |
 | `CORS_ORIGINS` | empty | Extra origins allowed to write with the session cookie |
+| `APPFORGE_KEY_FILE` | `/config/totp.key` | Key file for the authenticator secret (made at first start; back it up with `/config`) |
+| `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Empty: single sign-on is off |
+| `OIDC_CLIENT_ID` | empty | The hub's client ID at the provider |
+| `OIDC_CLIENT_SECRET` | empty | The hub's client secret at the provider (sent as `client_secret_post`) |
+| `OIDC_REDIRECT_URL` | empty | Full callback address registered at the provider: `https://<hub address>/api/auth/oidc/callback` |
+| `OIDC_PROVIDER_2FA` | off | `on` only when the provider asks for its own second factor for the hub (see below) |
+
+The second step (authenticator app and backup codes) is turned on in the hub under **Settings > Second step**. Single sign-on stays off until the `OIDC_*` settings are filled in; then link it to the hub's account in the same place (password plus a current code). `reset-password` also removes both. See README for details.
 
 Forgot the password: in the Unraid terminal run
 `docker exec AppForgeHub /entrypoint.sh node dist/cli.js reset-password`

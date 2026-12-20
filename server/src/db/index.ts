@@ -56,6 +56,26 @@ if (!userColumns.some((c) => c.name === "role")) {
   db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'");
 }
 
+// AoN Sign-In 2.0.1. Second step (S-2FA-*): on when totp_secret is set; the secret is sealed with a key kept in
+// its own file (auth/secondStep.ts). totp_last_step is the step of the last accepted code (no replay);
+// backup_codes is a JSON list of SHA-256 hashes. Single sign-on (S-OIDC-*): oidc_key is "<issuer>|<sub>",
+// bound only by hand. sessions.kind is how a session was made: 'password' or 'sso'.
+const addColumns: [string, string][] = [
+  ["totp_secret", "TEXT"],
+  ["totp_pending", "TEXT"],
+  ["totp_last_step", "INTEGER NOT NULL DEFAULT 0"],
+  ["backup_codes", "TEXT"],
+  ["oidc_key", "TEXT"],
+];
+for (const [name, type] of addColumns) {
+  if (!userColumns.some((c) => c.name === name)) db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
+}
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_oidc_key ON users(oidc_key) WHERE oidc_key IS NOT NULL");
+const sessionColumns = db.prepare("PRAGMA table_info(sessions)").all() as { name: string }[];
+if (!sessionColumns.some((c) => c.name === "kind")) {
+  db.exec("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'password'");
+}
+
 export function getSetting(key: string): string | undefined {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as
     | { value: string }

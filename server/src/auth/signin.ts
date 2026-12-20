@@ -1,6 +1,7 @@
-// AppForge Hub's use of the AoN Sign-In Spec 1.0.2 (vendored module in server/lib/aon-signin).
+// AppForge Hub's use of the AoN Sign-In Spec 2.0.1 (vendored module in server/lib/aon-signin).
 // Everything about who is signed in to the hub lives here: trusted proxies, the first-login setup code,
-// the sign-in rate limit, sessions and the cross-site write check. Rule IDs (S-...) point at the spec.
+// the sign-in rate limit, sessions and the cross-site write check. The second step is in secondStep.ts and
+// single sign-on in sso.ts. Rule IDs (S-...) point at the spec.
 import type { IncomingMessage } from "node:http";
 import { db } from "../db/index.js";
 import { signin, type RequestInfo } from "./aon-signin.js";
@@ -86,18 +87,29 @@ export interface SessionUser {
   username: string;
   role: string;
   tokenHash: string;
+  /** How the session was made (S-OIDC-8: binding single sign-on needs a password session). */
+  kind: "password" | "sso";
 }
 
-/** A new random token at every sign-in (S-SESS-5); only its SHA-256 is stored (S-SESS-3). Returns Set-Cookie. */
-export function startSession(req: { raw: IncomingMessage }, userId: number): string {
+/** A Set-Cookie for another cookie of the hub (HttpOnly, SameSite=Lax, Secure over HTTPS); maxAge 0 removes it. */
+export function cookie(req: { raw: IncomingMessage }, name: string, value: string, maxAge: number): string {
+  return sessionCookie(name, value, isHttps(req), maxAge);
+}
+
+/**
+ * A new random token at every sign-in (S-SESS-5); only its SHA-256 is stored (S-SESS-3). Returns Set-Cookie.
+ * kind: "password" (with or without the second step) or "sso".
+ */
+export function startSession(req: { raw: IncomingMessage }, userId: number, kind: "password" | "sso" = "password"): string {
   const token = newToken();
   const t = now();
   db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(t);
-  db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, kind) VALUES (?, ?, ?, ?, ?)").run(
     hashToken(token),
     userId,
     t,
-    t + SESSION_MAX_AGE
+    t + SESSION_MAX_AGE,
+    kind
   );
   return sessionCookie(COOKIE_NAME, token, isHttps(req), SESSION_MAX_AGE);
 }
@@ -116,11 +128,11 @@ export function sessionUser(req: { cookies?: Record<string, string | undefined> 
   const h = hashToken(token);
   const row = db
     .prepare(
-      `SELECT u.id, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.id, u.username, u.role, s.kind FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ? AND u.password_hash != ''`
     )
-    .get(h, now()) as { id: number; username: string; role: string } | undefined;
-  return row ? { ...row, tokenHash: h } : null;
+    .get(h, now()) as { id: number; username: string; role: string; kind: string } | undefined;
+  return row ? { ...row, kind: row.kind === "sso" ? "sso" : "password", tokenHash: h } : null;
 }
 
 /** S-LOG-1: sign-in results with time, username, client address and reason. Never passwords or codes. */
