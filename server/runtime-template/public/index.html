@@ -7,5 +7,13 @@
 </head>
 <body>
   <h1>Describe your app in the AppForge chat to get started.</h1>
+  <p id="who"></p>
+  <script>
+    // Relative URLs: inside AppForge Hub the app is served under /preview/<id>/.
+    fetch("api/whoami").then((r) => {
+      if (r.status === 401) location.href = "signin";
+      else r.json().then((u) => (document.getElementById("who").textContent = "Signed in as " + u.username));
+    });
+  </script>
 </body>
 </html>

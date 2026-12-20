@@ -11,6 +11,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export interface AuthStatus {
   setupRequired: boolean;
+  /** The setup form works only from the local network (AoN Sign-In S-SETUP-6). */
+  setupLocal: boolean;
 }
 
 export interface Settings {
@@ -60,8 +62,8 @@ const RESULT_MARKER = "\n===APPFORGE_RESULT===\n";
 
 export const api = {
   authStatus: () => request<AuthStatus>("/api/auth/status"),
-  setup: (username: string, password: string) =>
-    request("/api/auth/setup", { method: "POST", body: JSON.stringify({ username, password }) }),
+  setup: (username: string, code: string, password: string, repeat: string) =>
+    request("/api/auth/setup", { method: "POST", body: JSON.stringify({ username, code, password, repeat }) }),
   login: (username: string, password: string) =>
     request("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   logout: () => request("/api/auth/logout", { method: "POST" }),

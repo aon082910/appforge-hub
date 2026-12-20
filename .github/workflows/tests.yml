@@ -22,6 +22,10 @@ jobs:
         working-directory: server
         run: npm ci
 
+      - name: Install runtime template deps (generated-app tests start a real app)
+        working-directory: server/runtime-template
+        run: npm ci
+
       - name: Run server tests
         working-directory: server
         run: npm test

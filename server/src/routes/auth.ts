@@ -1,114 +1,159 @@
-import bcrypt from "bcryptjs";
+// Sign-in routes of the hub (AoN Sign-In Spec 1.0.1). Helpers and rule notes: ../auth/signin.ts.
 import type { FastifyInstance } from "fastify";
-import jwt from "jsonwebtoken";
-import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { db } from "../db/index.js";
-import { DATA_DIR } from "../util/paths.js";
+import {
+  clientOf,
+  endSession,
+  ensureSetupCode,
+  limiter,
+  logSignin,
+  sessionUser,
+  setup,
+  signin,
+  startSession,
+  unclaimedCount,
+} from "../auth/signin.js";
 
-/**
- * Signing secret for login cookies. APPFORGE_SECRET when it is a real value; otherwise a random one made once and
- * kept in the data folder. It is never a fixed string, so nobody can forge an admin cookie.
- */
-function loadSecret(): string {
-  const fromEnv = (process.env.APPFORGE_SECRET || "").trim();
-  if (fromEnv.length >= 16 && fromEnv !== "change-me-in-production") return fromEnv;
-  const file = path.join(DATA_DIR, "session-secret");
-  try {
-    const existing = fs.readFileSync(file, "utf8").trim();
-    if (existing.length >= 32) return existing;
-  } catch {
-    /* first start */
-  }
-  const fresh = crypto.randomBytes(32).toString("hex");
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(file, fresh, { mode: 0o600 });
-  console.log(`AppForge-Hub: APPFORGE_SECRET is missing or a placeholder; generated a private one in ${file}`);
-  return fresh;
-}
-
-const SECRET = loadSecret();
-const COOKIE_NAME = "appforge_session";
+const { checkPolicy, hashPassword, verify, verifyDummy, limitKey, SetupBusyError } = signin;
 
 interface UserRow {
   id: number;
   username: string;
   password_hash: string;
+  role: string;
 }
 
-export function hasAnyUser(): boolean {
-  const row = db.prepare("SELECT COUNT(*) as c FROM users").get() as { c: number };
-  return row.c > 0;
+/** The server's message for a refused new password (S-PASS-4), or null when it is allowed. */
+function policyError(pw: unknown): string | null {
+  if (typeof pw !== "string" || !pw) return "A password is required.";
+  const err = checkPolicy(pw);
+  return err ? `Password: ${err.message}.` : null;
+}
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
 }
 
 export async function authRoutes(app: FastifyInstance) {
-  app.get("/api/auth/status", async () => {
-    return { setupRequired: !hasAnyUser() };
+  // What the sign-in page needs to know. Never includes the setup code or the username (S-SETUP-3, S-RATE-3).
+  // The Docker health check calls this every 30 s, so a reset-password run shows a new code soon (S-SETUP-7).
+  app.get("/api/auth/status", async (req) => {
+    ensureSetupCode();
+    return { setupRequired: unclaimedCount() > 0, setupLocal: clientOf(req).local };
   });
 
-  app.post<{ Body: { username: string; password: string } }>("/api/auth/setup", async (req, reply) => {
-    if (hasAnyUser()) return reply.code(400).send({ error: "Already set up" });
-    const { username, password } = req.body || ({} as any);
-    if (!username || !password || password.length < 8) {
-      return reply.code(400).send({ error: "Username and an 8+ character password are required" });
+  // First login (S-SETUP-*): the account with no password is claimed with the setup code from the log, only
+  // from the local network (S-SETUP-6). The code is used up only when the new password is saved (S-SETUP-9).
+  app.post<{ Body: { username?: unknown; code?: unknown; password?: unknown; repeat?: unknown } }>(
+    "/api/auth/setup",
+    async (req, reply) => {
+      ensureSetupCode();
+      const { username, code, password, repeat } = req.body || {};
+      if (unclaimedCount() === 0) return reply.code(400).send({ error: "This hub is already set up. Sign in instead." });
+      const { client, local } = clientOf(req);
+      if (!local) {
+        logSignin("setup refused", username, client, "not local");
+        return reply.code(403).send({ error: "Setup is only possible from your local network." });
+      }
+      if (typeof username !== "string" || typeof code !== "string" || !username || !code) {
+        return reply.code(400).send({ error: "Username and setup code are required." });
+      }
+      const key = limitKey(client, username);
+      if (limiter.blocked(key)) {
+        logSignin("setup refused", username, client, "rate-limited");
+        return reply.code(429).send({ error: "Too many failed tries. Try again in 15 minutes." });
+      }
+      const user = db
+        .prepare("SELECT id, username FROM users WHERE username = ? AND password_hash = ''")
+        .get(username) as { id: number; username: string } | undefined;
+      if (!user) {
+        limiter.fail(key);
+        logSignin("setup failed", username, client, "no such account waiting");
+        return reply.code(401).send({ error: "Wrong username or setup code." });
+      }
+      let claimed: boolean;
+      try {
+        claimed = await setup.use(code, async () => {
+          const bad = policyError(password);
+          if (bad) throw new HttpError(400, bad);
+          if (password !== repeat) throw new HttpError(400, "The two passwords do not match.");
+          const hash = await hashPassword(password as string);
+          const r = db
+            .prepare("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ''")
+            .run(hash, user.id);
+          if (r.changes !== 1) throw new HttpError(409, "This account was claimed already.");
+          db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+        });
+      } catch (err) {
+        // Not a wrong try: the code stays valid and the limiter does not count it.
+        if (err instanceof SetupBusyError) {
+          return reply.code(409).send({ error: "Another setup is running. Try again in a moment." });
+        }
+        if (err instanceof HttpError) return reply.code(err.status).send({ error: err.message });
+        req.log.error({ err }, "setup failed");
+        return reply.code(500).send({ error: "Could not save the password." });
+      }
+      if (!claimed) {
+        limiter.fail(key);
+        logSignin("setup failed", username, client, "wrong code");
+        return reply.code(401).send({ error: "Wrong username or setup code." });
+      }
+      limiter.success(key);
+      reply.header("set-cookie", startSession(req, user.id));
+      logSignin("setup ok", user.username, client);
+      return { ok: true };
     }
-    const hash = bcrypt.hashSync(password, 10);
-    db.prepare("INSERT INTO users (username, password_hash) VALUES (?, ?)").run(username, hash);
-    setSessionCookie(reply, username);
+  );
+
+  app.post<{ Body: { username?: unknown; password?: unknown } }>("/api/auth/login", async (req, reply) => {
+    ensureSetupCode();
+    const { username, password } = req.body || {};
+    if (typeof username !== "string" || typeof password !== "string" || !username || !password) {
+      return reply.code(400).send({ error: "Username and password are required." });
+    }
+    const { client } = clientOf(req);
+    const key = limitKey(client, username);
+    if (limiter.blocked(key)) {
+      logSignin("sign-in refused", username, client, "rate-limited");
+      return reply.code(429).send({ error: "Too many failed sign-ins. Try again in 15 minutes." });
+    }
+    const user = db.prepare("SELECT id, username, password_hash, role FROM users WHERE username = ?").get(username) as
+      | UserRow
+      | undefined;
+    let result = { ok: false, needsRehash: false };
+    // S-PASS-5: an unknown user, or one with no password yet, costs the same time as a real check.
+    if (user && user.password_hash) result = await verify(password, user.password_hash);
+    else await verifyDummy(password);
+    if (!result.ok || !user) {
+      limiter.fail(key);
+      const reason = user ? (user.password_hash ? "wrong password" : "no password yet") : "unknown user";
+      logSignin("sign-in failed", username, client, reason);
+      return reply.code(401).send({ error: "Invalid username or password" }); // S-RATE-3: same answer for every case
+    }
+    // S-PASS-3: move bcrypt hashes from hub 0.1.x (and weaker argon2id) to the current argon2id settings.
+    if (result.needsRehash) {
+      db.prepare("UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?").run(
+        await hashPassword(password),
+        user.id,
+        user.password_hash
+      );
+    }
+    limiter.success(key);
+    reply.header("set-cookie", startSession(req, user.id));
+    logSignin("sign-in ok", user.username, client);
     return { ok: true };
   });
 
-  app.post<{ Body: { username: string; password: string } }>("/api/auth/login", async (req, reply) => {
-    const { username, password } = req.body || ({} as any);
-    const row = db.prepare("SELECT * FROM users WHERE username = ?").get(username) as UserRow | undefined;
-    if (!row || !bcrypt.compareSync(password || "", row.password_hash)) {
-      return reply.code(401).send({ error: "Invalid username or password" });
-    }
-    setSessionCookie(reply, row.username);
-    return { ok: true };
-  });
-
-  app.post("/api/auth/logout", async (_req, reply) => {
-    reply.clearCookie(COOKIE_NAME, { path: "/" });
+  app.post("/api/auth/logout", async (req, reply) => {
+    reply.header("set-cookie", endSession(req));
     return { ok: true };
   });
 
   app.get("/api/auth/me", async (req, reply) => {
-    const user = getSessionUser(req);
+    const user = sessionUser(req);
     if (!user) return reply.code(401).send({ error: "Not authenticated" });
-    return { username: user };
+    return { username: user.username };
   });
-}
-
-function setSessionCookie(reply: any, username: string) {
-  const token = jwt.sign({ sub: username }, SECRET, { expiresIn: "30d" });
-  reply.setCookie(COOKIE_NAME, token, {
-    path: "/",
-    httpOnly: true,
-    sameSite: "strict",
-    secure: "auto" as any,
-    maxAge: 60 * 60 * 24 * 30,
-  });
-}
-
-export function getSessionUser(req: any): string | null {
-  const token = req.cookies?.[COOKIE_NAME];
-  if (!token) return null;
-  try {
-    const payload = jwt.verify(token, SECRET) as { sub: string };
-    // The token must belong to an account that still exists.
-    const row = db.prepare("SELECT 1 AS ok FROM users WHERE username = ?").get(payload.sub);
-    return row ? payload.sub : null;
-  } catch {
-    return null;
-  }
-}
-
-export function requireSession(req: any, reply: any, done: (err?: Error) => void) {
-  if (!getSessionUser(req)) {
-    reply.code(401).send({ error: "Not authenticated" });
-    return;
-  }
-  done();
 }

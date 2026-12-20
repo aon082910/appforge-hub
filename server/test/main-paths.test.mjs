@@ -3,79 +3,56 @@
 // Spawns the real server (via tsx) on a temp data folder. Run: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { startHub } from "./helpers.mjs";
 
-const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // security.test.mjs uses 18500-18899; node --test runs files in parallel, so stay clear of it.
 const PORT = 20500 + Math.floor(Math.random() * 400);
-const BASE = `http://127.0.0.1:${PORT}`;
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "appforge-main-"));
-const webDist = fs.mkdtempSync(path.join(os.tmpdir(), "appforge-main-web-"));
-fs.writeFileSync(path.join(webDist, "index.html"), "<html></html>");
-let proc;
-let cookie = "";
-
-async function api(method, url, { body, auth = true } = {}) {
-  const r = await fetch(BASE + url, {
-    method,
-    headers: { ...(body ? { "content-type": "application/json" } : {}), ...(auth && cookie ? { cookie } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const buf = Buffer.from(await r.arrayBuffer());
-  const text = buf.toString("utf8");
-  let json;
-  try { json = JSON.parse(text); } catch { /* not json */ }
-  const sc = r.headers.get("set-cookie");
-  if (auth && sc) cookie = sc.split(";")[0];
-  return { status: r.status, json, text, buf, headers: r.headers };
-}
+let hub;
+let dataDir;
+const api = (method, url, opts) => hub.api(method, url, opts);
 
 test.before(async () => {
-  const env = { ...process.env, PORT: String(PORT), APPFORGE_DATA_DIR: dataDir, APPFORGE_WEB_DIST: webDist, APPFORGE_SECRET: "" };
-  for (const k of ["AI_PROVIDER", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL"]) delete env[k];
-  proc = spawn(process.execPath, [path.join(serverDir, "node_modules", "tsx", "dist", "cli.mjs"), "src/index.ts"], {
-    cwd: serverDir,
-    env,
-    stdio: process.env.TEST_VERBOSE ? "inherit" : "ignore",
-  });
-  for (let i = 0; i < 240; i++) {
-    try { await fetch(BASE + "/api/auth/status"); return; } catch { await new Promise((r) => setTimeout(r, 250)); }
-  }
-  throw new Error("server did not start");
+  hub = await startHub({ port: PORT, env: { APPFORGE_SECRET: "" } });
+  dataDir = hub.dataDir;
 });
-test.after(() => proc.kill());
+test.after(() => hub.stop());
 
 test("before setup: setup is required and the API is closed", async () => {
-  assert.deepEqual((await api("GET", "/api/auth/status")).json, { setupRequired: true });
+  assert.deepEqual((await api("GET", "/api/auth/status")).json, { setupRequired: true, setupLocal: true });
   for (const url of ["/api/projects", "/api/settings", "/api/auth/me", "/preview/abc/"]) {
     assert.equal((await api("GET", url)).status, 401, url);
   }
   assert.equal((await api("POST", "/api/projects", { body: { name: "x" } })).status, 401);
-  assert.equal((await api("POST", "/api/auth/login", { body: { username: "joe", password: "a-long-password" } })).status, 401);
+  // The first account has no password: nothing signs in until it is claimed.
+  assert.equal((await api("POST", "/api/auth/login", { body: { username: "aon0829", password: "a-long-password-123" } })).status, 401);
 });
 
-test("setup makes the one admin and cannot be run again", async () => {
-  assert.equal((await api("POST", "/api/auth/setup", { body: { username: "joe", password: "short" } })).status, 400);
-  const s = await api("POST", "/api/auth/setup", { body: { username: "joe", password: "a-long-password" } });
+test("setup claims the one admin with the setup code and cannot be run again", async () => {
+  const code = await hub.hubCode();
+  const short = await api("POST", "/api/auth/setup", { body: { username: "aon0829", code, password: "short", repeat: "short" } });
+  assert.equal(short.status, 400, short.text);
+  // S-SETUP-9: the too-short password did not use up the code.
+  const s = await api("POST", "/api/auth/setup", {
+    body: { username: "aon0829", code, password: "a-long-password-123", repeat: "a-long-password-123" },
+  });
   assert.equal(s.status, 200, s.text);
-  assert.deepEqual((await api("GET", "/api/auth/me")).json, { username: "joe" });
-  assert.deepEqual((await api("GET", "/api/auth/status")).json, { setupRequired: false });
+  assert.deepEqual((await api("GET", "/api/auth/me")).json, { username: "aon0829" });
+  assert.deepEqual((await api("GET", "/api/auth/status")).json, { setupRequired: false, setupLocal: true });
 
   // A second setup, with or without a session, does not create another admin.
-  assert.equal((await api("POST", "/api/auth/setup", { body: { username: "eve", password: "eves-password" } })).status, 400);
-  assert.equal((await api("POST", "/api/auth/setup", { body: { username: "eve", password: "eves-password" }, auth: false })).status, 400);
-  assert.equal((await api("POST", "/api/auth/login", { body: { username: "eve", password: "eves-password" }, auth: false })).status, 401);
+  const again = { username: "eve", code, password: "eves-password-123", repeat: "eves-password-123" };
+  assert.equal((await api("POST", "/api/auth/setup", { body: again })).status, 400);
+  assert.equal((await api("POST", "/api/auth/setup", { body: again, auth: false })).status, 400);
+  assert.equal((await api("POST", "/api/auth/login", { body: { username: "eve", password: "eves-password-123" }, auth: false })).status, 401);
 });
 
 test("logout, then login with the wrong and the right password", async () => {
   assert.equal((await api("POST", "/api/auth/logout")).status, 200);
   assert.equal((await api("GET", "/api/auth/me")).status, 401);
-  assert.equal((await api("POST", "/api/auth/login", { body: { username: "joe", password: "wrong-password" } })).status, 401);
-  assert.equal((await api("POST", "/api/auth/login", { body: { username: "joe", password: "a-long-password" } })).status, 200);
+  assert.equal((await api("POST", "/api/auth/login", { body: { username: "aon0829", password: "wrong-password" } })).status, 401);
+  assert.equal((await api("POST", "/api/auth/login", { body: { username: "aon0829", password: "a-long-password-123" } })).status, 200);
   assert.equal((await api("GET", "/api/auth/me")).status, 200);
 });
 
