@@ -372,7 +372,7 @@ input,button{font:inherit;padding:8px;border-radius:6px;border:1px solid #ccc}bu
 </style></head><body>
 <form id="f">
   <h2 id="title">Sign in</h2>
-  <p class="note" id="note" hidden>Enter the setup code from the AppForge Hub log (Unraid: Docker &gt; AppForge-Hub &gt; Logs). It works once, only from your local network.</p>
+  <p class="note" id="note" hidden>Enter the setup code from the AppForge Hub log (Unraid: Docker &gt; AppForgeHub &gt; Logs). It works once, only from your local network.</p>
   <input id="username" placeholder="Username" autocomplete="username" required>
   <input id="code" placeholder="Setup code" autocomplete="one-time-code" hidden>
   <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>

@@ -53,7 +53,7 @@ async function resetPassword(username: string | undefined) {
     throw err;
   }
   console.log(`The password of "${user.username}" is cleared and its sessions are ended.`);
-  console.log("The server log shows a new setup code within a minute (Unraid: Docker > AppForge-Hub > Logs).");
+  console.log("The server log shows a new setup code within a minute (Unraid: Docker > AppForgeHub > Logs).");
   console.log("Open the hub from your local network and enter the username, the code and a new password.");
 }
 

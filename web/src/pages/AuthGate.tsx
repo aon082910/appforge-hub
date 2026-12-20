@@ -57,7 +57,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         {setupRequired && (
           <p className="text-sm text-neutral-400">
             Enter the username (default <code>aon0829</code>), the setup code from the server log (Unraid: Docker &gt;
-            AppForge-Hub &gt; Logs) and a new password of at least 12 characters. The code works once.
+            AppForgeHub &gt; Logs) and a new password of at least 12 characters. The code works once.
           </p>
         )}
         {setupRequired && !setupLocal && (

@@ -11,8 +11,11 @@ pluggable — a cloud API key or a local Ollama/llama.cpp instance.
 2. Set the **Appdata** path (default `/mnt/user/appdata/appforge-hub`) — this
    holds the admin account, settings, and every generated app's files and
    database. Back this up like you would any other app's config.
-3. Start the container and open the WebUI. The first visit creates the single
-   admin account for this instance — there is no other signup.
+3. Start the container and open **Docker > AppForgeHub > Logs**. Find the
+   line `first login setup code XXXX-XXXX-XXXX-XXXX`. Open the WebUI from your
+   local network (not through the Cloudflare tunnel) and enter the username
+   (`aon0829`, the `AUTH_USERNAME` variable), the code and a new password of at
+   least 12 characters. The code works once; there is no other signup.
 4. (Optional) In **Settings**, choose an AI provider:
    - **Anthropic / OpenAI / OpenAI-compatible** — paste an API key. Use
      "OpenAI-compatible" to point at OpenRouter, Groq, or any other endpoint
@@ -31,6 +34,23 @@ separately, pull a model (`docker exec -it ollama ollama pull llama3.1`), then
 in AppForge Hub's Settings set provider = Ollama and base URL to
 `http://<unraid-ip>:11434`.
 
+## Sign-in settings
+
+| Variable | Default | What it's for |
+|---|---|---|
+| `AUTH_USERNAME` | `aon0829` | First account's username (only used on an empty database) |
+| `TRUSTED_PROXIES` | empty | Reverse-proxy IPs/CIDRs whose forwarding headers are trusted. Leave empty with the Cloudflare tunnel: tunnel traffic then never counts as local |
+| `CORS_ORIGINS` | empty | Extra origins allowed to write with the session cookie |
+
+Forgot the password: in the Unraid terminal run
+`docker exec AppForgeHub /entrypoint.sh node dist/cli.js reset-password`
+(`AppForgeHub` is the template's container name). The log shows a new setup code within a minute.
+
+Upgrading from 0.1.x: copy `/mnt/user/appdata/appforge-hub` first. 0.2.0
+re-hashes the password at the next sign-in, which 0.1.x cannot read. Sign in
+once more after the update; projects, chats and AI keys are kept.
+`APPFORGE_SECRET` is no longer used and can be removed.
+
 ## Notes
 
 - Generated apps run as child Node processes **inside this container** on
@@ -39,6 +59,10 @@ in AppForge Hub's Settings set provider = Ollama and base URL to
 - Set `AI_PROVIDER` / `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL` as container
   variables to pre-configure a provider at first boot; the Settings page can
   still override them afterward (values saved there take precedence).
+- Generated apps made with 0.2.0 or later have their own sign-in. Their first
+  login setup code appears in this container's log as
+  `app "<name>" (<id>) first login setup code ...`. Apps made before 0.2.0
+  keep their old login unchanged.
 - All generated-app data lives under `/config/projects/<id>/` inside the
   Appdata path, including each app's own `data.sqlite` — deleting an app from
   the UI deletes its folder.
