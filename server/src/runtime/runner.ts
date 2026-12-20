@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import path from "node:path";
 import getPort, { portNumbers } from "get-port";
 import { AUTH_USERNAME } from "../auth/signin.js";
-import { refreshSigninModule, serveSigninRequest } from "./signin-ipc.js";
+import { refreshSigninModule, resetSetupLog, serveSigninRequest } from "./signin-ipc.js";
 
 const RUNTIME_TEMPLATE_DIR = process.env.APPFORGE_RUNTIME_TEMPLATE || path.resolve("./runtime-template");
 const CRASH_DETECT_WINDOW_MS = 900;
@@ -54,6 +54,7 @@ export async function startApp(projectId: string, projectDir: string): Promise<R
   const port = await getPort({ port: portNumbers(4100, 4999) });
   // Apps made since hub 0.2.0 carry a copy of the sign-in module; keep it the same as the hub's.
   refreshSigninModule(projectDir);
+  resetSetupLog(projectId);
   const nodeModulesPath = path.join(RUNTIME_TEMPLATE_DIR, "node_modules");
   logs.set(projectId, []);
 

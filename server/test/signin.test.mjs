@@ -161,3 +161,17 @@ test("upgrade from hub 0.1.x: the old account and bcrypt password still work and
   // Signs in again with the same password after the re-hash.
   assert.equal((await hub.api("POST", "/api/auth/login", { body: { username: "joe", password: "old-password" }, auth: false })).status, 200);
 });
+
+test("behind a trusted proxy that rewrites Host, X-Forwarded-Host matches the Origin (S-CSRF-1, S-CSRF-5)", async (t) => {
+  const hub = await startHub({ port: PORT + 5, env: { TRUSTED_PROXIES: "127.0.0.1, ::1" } });
+  t.after(() => hub.stop());
+  await hub.claim();
+  const via = { origin: "https://forge.example", "x-forwarded-host": "forge.example", "x-forwarded-for": "192.168.1.20" };
+  assert.equal((await hub.api("POST", "/api/projects", { body: { name: "p" }, headers: via })).status, 200);
+  assert.equal((await hub.api("GET", "/api/projects", { headers: via })).status, 200);
+  // Without the header, the same Origin is foreign.
+  assert.equal((await hub.api("GET", "/api/projects", { headers: { origin: "https://forge.example" } })).status, 403);
+  // The trusted proxy forwards the client address: a LAN client is local, an internet one is not.
+  assert.equal((await hub.api("GET", "/api/auth/status", { headers: { "x-forwarded-for": "192.168.1.20" } })).json.setupLocal, true);
+  assert.equal((await hub.api("GET", "/api/auth/status", { headers: { "x-forwarded-for": "203.0.113.9" } })).json.setupLocal, false);
+});

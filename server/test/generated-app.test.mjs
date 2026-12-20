@@ -149,6 +149,41 @@ http.createServer((req, res) => {
   assert.ok(fs.existsSync(dir));
 });
 
+test("the hub's hashing service refuses hash costs an app chose (no memory or time bomb)", async () => {
+  const id = await newRunningApp("Crafted hashes");
+  const server = `
+const http = require("http");
+let n = 0; const waiting = new Map();
+process.on("message", (m) => { const w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } });
+const ask = (op, ...args) => new Promise((resolve) => { const id = ++n; waiting.set(id, resolve); process.send({ aonSignin: 1, id, op, args }); });
+http.createServer(async (req, res) => {
+  if (req.url === "/ready") return res.end("ok");
+  const salt = "c29tZXNhbHRzb21lc2FsdA", key = "a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2U";
+  const crafted = [
+    "$argon2id$v=19$m=4000000000,t=1,p=1$" + salt + "$" + key,
+    "$argon2id$v=19$m=19456,t=99,p=1$" + salt + "$" + key,
+    "$2a$31$" + "a".repeat(53),
+    "$scrypt$ln=30,r=8,p=1$" + salt + "$" + key,
+    "$pbkdf2-sha512$9999999$" + salt + "$" + key,
+  ];
+  const t0 = Date.now();
+  const replies = [];
+  for (const h of crafted) replies.push((await ask("verify", "password", h)).result);
+  const hash = (await ask("hash", "a-long-password-1")).result;
+  const real = (await ask("verify", "a-long-password-1", hash)).result;
+  const codes = [];
+  for (let i = 0; i < 12; i++) codes.push((await ask("setup-code", "ABCD-EFGH-JKMN-PQRS")).error || "ok");
+  res.end(JSON.stringify({ replies, ms: Date.now() - t0, real, codes }));
+}).listen(process.env.PORT);`;
+  assert.equal((await hub.api("PUT", `/api/projects/${id}/file`, { body: { path: "server.js", content: server } })).status, 200);
+  await waitReady(id, "ready");
+  const r = await (await fetch(`${hub.base}/preview/${id}/`, { headers: { cookie: hub.cookie } })).json();
+  assert.deepEqual(r.replies, Array(5).fill({ ok: false, needsRehash: false }));
+  assert.deepEqual(r.real, { ok: true, needsRehash: false }, "a hash the hub made still verifies");
+  assert.ok(r.ms < 5000, `took ${r.ms} ms`);
+  assert.equal(r.codes.filter((c) => c === "ok").length, 10, "setup-code log lines are capped: " + r.codes.join(","));
+});
+
 test("an app made before hub 0.2.0 (bcrypt + JWT lib/auth.js) still starts and keeps the old prompt", async () => {
   const id = (await hub.api("POST", "/api/projects", { body: { name: "Old app" } })).json.id;
   const dir = path.join(hub.dataDir, "projects", id);

@@ -135,7 +135,7 @@ export async function generateApp(
  * start, and an AoN Sign-In lib/auth.js ("appforge-auth: 2") is kept, so a model cannot weaken the app's login.
  */
 function isProtected(projectDir: string, relPath: string): boolean {
-  const p = relPath.replace(/\\/g, "/").replace(/^\.\//, "");
+  const p = path.posix.normalize(relPath.replace(/\\/g, "/")).replace(/^\.\//, "");
   if (p === "lib/aon-signin" || p.startsWith("lib/aon-signin/")) return true;
   if (p !== "lib/auth.js") return false;
   try {

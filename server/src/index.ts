@@ -42,14 +42,9 @@ app.addHook("onRequest", async (req, reply) => {
   } catch {
     /* bad referer: ignore */
   }
-  let foreignOrigin = false;
-  if (origin) {
-    try {
-      foreignOrigin = new URL(origin).host !== req.headers.host && !corsOrigins.includes(origin);
-    } catch {
-      foreignOrigin = true;
-    }
-  }
+  // AoN Sign-In S-CSRF-1 for every method: Origin must match Host, X-Forwarded-Host from a trusted proxy, or
+  // CORS_ORIGINS. "null" is refused here (the hub's own pages send a real Origin).
+  const foreignOrigin = !!origin && !proxies.checkOrigin({ ...info(req), method: "POST" }, corsOrigins);
   if (fromPreview || foreignOrigin) {
     return reply.code(403).send({ error: "Not allowed from this page" });
   }
