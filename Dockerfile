@@ -17,8 +17,8 @@ RUN npm run build
 ### Install the shared runtime deps used by every generated app
 FROM node:22-alpine AS runtime-build
 WORKDIR /src/runtime-template
-COPY server/runtime-template/package.json server/runtime-template/package-lock.json* ./
-RUN npm install --omit=dev
+COPY server/runtime-template/package.json server/runtime-template/package-lock.json ./
+RUN npm ci --omit=dev
 
 ### Final image
 FROM node:22-alpine
@@ -29,6 +29,8 @@ COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY --from=server-build /src/server/dist ./dist
+# AoN Sign-In module (vendored). dist/ imports it as ../lib/aon-signin, and new generated apps get a copy of it.
+COPY server/lib ./lib
 COPY server/runtime-template ./runtime-template
 COPY --from=runtime-build /src/runtime-template/node_modules ./runtime-template/node_modules
 COPY --from=web-build /src/web/dist ./web-dist

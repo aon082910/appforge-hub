@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import path from "node:path";
 import getPort, { portNumbers } from "get-port";
+import { AUTH_USERNAME } from "../auth/signin.js";
+import { refreshSigninModule, serveSigninRequest } from "./signin-ipc.js";
 
 const RUNTIME_TEMPLATE_DIR = process.env.APPFORGE_RUNTIME_TEMPLATE || path.resolve("./runtime-template");
 const CRASH_DETECT_WINDOW_MS = 900;
@@ -28,6 +30,11 @@ function appendLog(projectId: string, line: string) {
   logs.set(projectId, buf);
 }
 
+/** The session cookie name of a generated app. Only this cookie passes the preview proxy, in both directions. */
+export function appCookieName(projectId: string): string {
+  return `afapp_${projectId}`;
+}
+
 export function isRunning(projectId: string): boolean {
   return running.has(projectId);
 }
@@ -45,6 +52,8 @@ export async function startApp(projectId: string, projectDir: string): Promise<R
   if (existing) return { port: existing.port, crashed: false };
 
   const port = await getPort({ port: portNumbers(4100, 4999) });
+  // Apps made since hub 0.2.0 carry a copy of the sign-in module; keep it the same as the hub's.
+  refreshSigninModule(projectDir);
   const nodeModulesPath = path.join(RUNTIME_TEMPLATE_DIR, "node_modules");
   logs.set(projectId, []);
 
@@ -71,14 +80,26 @@ export async function startApp(projectId: string, projectDir: string): Promise<R
       PORT: String(port),
       NODE_PATH: nodeModulesPath,
       DB_PATH: path.join(projectDir, "data.sqlite"),
+      // Only apps made before hub 0.2.0 use this (their own copy of lib/auth.js signs JWTs with it).
       APP_JWT_SECRET: `project-${projectId}`,
+      // Apps made since 0.2.0 (lib/auth.js "appforge-auth: 2") follow the AoN Sign-In Spec: the first account
+      // is AUTH_USERNAME, the session cookie has a per-app name the preview proxy lets through, and password
+      // hashing runs in the hub over the IPC channel (the permission model blocks the argon2 native addon).
+      AUTH_USERNAME,
+      APP_SESSION_COOKIE: appCookieName(projectId),
+      APPFORGE_SIGNIN_IPC: "1",
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
+
+  proc.on("message", (msg) => serveSigninRequest(proc, projectId, msg));
 
   proc.stdout?.on("data", (d) => appendLog(projectId, d.toString()));
   proc.stderr?.on("data", (d) => appendLog(projectId, d.toString()));
-  proc.on("exit", () => running.delete(projectId));
+  // Only forget this process: after a restart the old process exits later and must not drop the new one.
+  proc.on("exit", () => {
+    if (running.get(projectId)?.proc === proc) running.delete(projectId);
+  });
 
   running.set(projectId, { proc, port });
 

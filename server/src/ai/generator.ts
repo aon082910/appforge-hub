@@ -14,14 +14,34 @@ const FILE_END = "===END FILE===";
 const SUMMARY_START = "===SUMMARY===";
 const SUMMARY_END = "===END SUMMARY===";
 
-export const SYSTEM_PROMPT = `You are AppForge, an AI that generates small self-hosted web apps.
+// The runtime conventions the model is told about. Apps made before hub 0.2.0 keep their own lib/auth.js
+// (bcrypt + JWT, version 1); follow-up chats on them must keep describing that API, or the model writes code
+// that calls functions their lib does not have. scaffold.ts authVersion() tells the two apart.
+const AUTH_V1 = `- require('./lib/auth') exports { registerUser(email, password), verifyUser(email, password), signToken(user), requireAuth } backed by a pre-existing 'users' table. Use these instead of writing your own auth/password hashing. Set the cookie yourself, e.g. res.cookie('token', signToken(user), { httpOnly: true }).`;
+
+const AUTH_V2 = `- require('./lib/auth') is the app's sign-in (AoN Sign-In Spec). Do NOT write your own login, password hashing, sessions or users table, and do not edit lib/auth.js or lib/aon-signin/. Use it like this in server.js:
+    const auth = require('./lib/auth');
+    app.use(express.json());
+    auth.install(app);   // before your own routes
+    app.get('/api/items', auth.requireAuth, (req, res) => { /* req.user = { id, username, role } */ });
+  auth.requireAdmin is the same for admin-only routes. install(app) already serves the sign-in page at 'signin' and the routes api/auth/status, api/auth/login, api/auth/logout, api/auth/me, api/auth/password and admin user management (GET/POST api/auth/users, DELETE api/auth/users/:id, PUT api/auth/settings { registration: true|false }).
+  Accounts live in the table auth_users (id, username, role); reference them with user_id INTEGER REFERENCES auth_users(id). The first account is the admin and gets its password from a one-time setup code in the AppForge Hub log; never add default users or passwords.
+  The frontend checks api/auth/me (or any protected API) and on 401 sends the browser to 'signin'. Sign-out is a POST to api/auth/logout.
+  Send writes from the frontend with fetch and Content-Type: application/json (or the header X-AoN-Request: 1); cross-site writes are refused.`;
+
+const DEPS_V1 = "express, bcryptjs, jsonwebtoken, cookie-parser";
+const DEPS_V2 = "express, cookie-parser";
+
+export function systemPrompt(authVersion: 1 | 2 = 2): string {
+  return `You are AppForge, an AI that generates small self-hosted web apps.
 
 The app runs on Node/Express with these fixed conventions already provided by the runtime (do NOT reimplement them):
 - require('./lib/db') gives a ready-to-use SQLite database handle (Node's built-in node:sqlite, same API shape as better-sqlite3: db.exec(sql), db.prepare(sql).run(...params)/.get(...params)/.all(...params)). Create your own tables with db.exec(...) at startup with CREATE TABLE IF NOT EXISTS.
-- require('./lib/auth') exports { registerUser(email, password), verifyUser(email, password), signToken(user), requireAuth } backed by a pre-existing 'users' table. Use these instead of writing your own auth/password hashing. Set the cookie yourself, e.g. res.cookie('token', signToken(user), { httpOnly: true }).
-- Dependencies already installed and available to require(): express, bcryptjs, jsonwebtoken, cookie-parser, plus the built-in node:sqlite. Do not use any other npm package — there is no network access to install more at runtime.
+${authVersion === 2 ? AUTH_V2 : AUTH_V1}
+- Dependencies already installed and available to require(): ${authVersion === 2 ? DEPS_V2 : DEPS_V1}, plus the built-in node:sqlite. Do not use any other npm package — there is no network access to install more at runtime.
 - server.js must read the port from process.env.PORT and call app.listen(port).
 - Static frontend files go under public/ and are served automatically by express.static in the starter server.js (keep that line if you keep server.js's structure, or replicate it).
+- The app is shown inside AppForge Hub under /preview/<id>/, so the frontend must use relative URLs ('api/items', 'signin', 'style.css'), never ones that start with '/'.
 - Keep the frontend as plain HTML/CSS/JS (no build step is run) unless the user explicitly asks for something else.
 
 Respond in EXACTLY this plain-text format — no JSON, no markdown code fences around the whole response:
@@ -43,6 +63,10 @@ Rules:
 - Always include a complete, working server.js and public/index.html on the first message that scaffolds the app.
 - On follow-up requests, only include the files that actually changed.
 - Do not write any text outside the ===SUMMARY=== and ===FILE=== blocks.`;
+}
+
+/** The prompt for new apps (auth version 2). */
+export const SYSTEM_PROMPT = systemPrompt(2);
 
 export interface GeneratedFile {
   path: string;
@@ -98,15 +122,32 @@ export function parseGeneration(raw: string): GenerationResult {
 export async function generateApp(
   provider: AiProvider,
   history: ChatMessage[],
-  onToken?: (t: string) => void
+  onToken?: (t: string) => void,
+  authVersion: 1 | 2 = 2
 ): Promise<GenerationResult> {
-  const messages: ChatMessage[] = [{ role: "system", content: SYSTEM_PROMPT }, ...history];
+  const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(authVersion) }, ...history];
   const raw = await provider.chat(messages, { onToken });
   return parseGeneration(raw);
 }
 
+/**
+ * The sign-in files of an app are the hub's, not the model's: lib/aon-signin/ is refreshed from the hub at every
+ * start, and an AoN Sign-In lib/auth.js ("appforge-auth: 2") is kept, so a model cannot weaken the app's login.
+ */
+function isProtected(projectDir: string, relPath: string): boolean {
+  const p = relPath.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (p === "lib/aon-signin" || p.startsWith("lib/aon-signin/")) return true;
+  if (p !== "lib/auth.js") return false;
+  try {
+    return /appforge-auth:\s*2\b/.test(fs.readFileSync(path.join(projectDir, "lib", "auth.js"), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
 export function writeGeneratedFiles(projectDir: string, files: GeneratedFile[]) {
   for (const file of files) {
+    if (isProtected(projectDir, file.path)) continue;
     const target = path.join(projectDir, file.path);
     if (!isInside(projectDir, target)) {
       throw new Error(`Refusing to write outside project dir: ${file.path}`);

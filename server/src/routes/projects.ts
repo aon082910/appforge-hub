@@ -7,7 +7,7 @@ import { generateApp, writeGeneratedFiles, type GenerationResult } from "../ai/g
 import type { ChatMessage } from "../ai/types.js";
 import { db } from "../db/index.js";
 import { getLogs, getRunningPort, isRunning, startApp, stopApp } from "../runtime/runner.js";
-import { scaffoldProject } from "../runtime/scaffold.js";
+import { authVersion, scaffoldProject } from "../runtime/scaffold.js";
 import { zipProject } from "../runtime/archive.js";
 import { isInside, projectDir } from "../util/paths.js";
 import { currentProviderConfig } from "./settings.js";
@@ -158,6 +158,7 @@ export async function projectRoutes(app: FastifyInstance) {
 
       const dir = projectDir(req.params.id);
       const provider = createProvider(cfg);
+      const auth = authVersion(dir);
       let result: GenerationResult | null = null;
       let crashed = false;
       let crashLog = "";
@@ -167,7 +168,7 @@ export async function projectRoutes(app: FastifyInstance) {
       try {
         while (attempts <= MAX_AUTO_FIX_ATTEMPTS) {
           attempts++;
-          result = await generateApp(provider, history, (t) => reply.raw.write(t));
+          result = await generateApp(provider, history, (t) => reply.raw.write(t), auth);
           writeGeneratedFiles(dir, result.files);
 
           if (isRunning(req.params.id)) stopApp(req.params.id);

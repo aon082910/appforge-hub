@@ -4,7 +4,8 @@
   "private": true,
   "type": "commonjs",
   "dependencies": {
-    "bcryptjs": "^2.4.3",
+    "@node-rs/argon2": "^2.2.2",
+    "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.1",
     "jsonwebtoken": "^9.0.2"

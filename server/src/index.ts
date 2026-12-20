@@ -3,7 +3,8 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import staticPlugin from "@fastify/static";
 import Fastify from "fastify";
-import { authRoutes, getSessionUser } from "./routes/auth.js";
+import { corsOrigins, ensureSetupCode, info, proxies, seedFirstAccount, sessionUser } from "./auth/signin.js";
+import { authRoutes } from "./routes/auth.js";
 import { previewRoutes } from "./routes/preview.js";
 import { projectRoutes } from "./routes/projects.js";
 import { settingsRoutes } from "./routes/settings.js";
@@ -14,12 +15,18 @@ const PUBLIC_PATHS = new Set([
   "/api/auth/status",
   "/api/auth/setup",
   "/api/auth/login",
+  "/api/auth/logout",
 ]);
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+// AoN Sign-In: a new install gets the AUTH_USERNAME account with no password, and the log shows its setup code.
+seedFirstAccount();
+ensureSetupCode();
 
 const app = Fastify({ logger: true });
 
-// Same-origin only: the web UI is served by this server. Set APPFORGE_CORS_ORIGIN (comma separated) to allow others.
-const corsOrigins = (process.env.APPFORGE_CORS_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean);
+// Same-origin only: the web UI is served by this server. Set CORS_ORIGINS (or the older APPFORGE_CORS_ORIGIN,
+// comma separated) to allow others.
 await app.register(cors, { origin: corsOrigins.length ? corsOrigins : false, credentials: true });
 await app.register(cookie);
 
@@ -48,11 +55,22 @@ app.addHook("onRequest", async (req, reply) => {
   }
 });
 
+// AoN Sign-In S-CSRF-1, 2, 4, 6: every write to the API or a preview, sign-in included. Same-origin browser
+// requests pass on Origin / Sec-Fetch-Site; scripts that send neither must send JSON or X-AoN-Request: 1.
+// This runs next to the preview check above, never instead of it: a preview page is same-origin.
+app.addHook("onRequest", async (req, reply) => {
+  const guarded = req.url.startsWith("/api/") || req.url.startsWith("/preview/");
+  if (!guarded || SAFE_METHODS.has(req.method)) return;
+  if (!proxies.checkWrite(info(req), corsOrigins)) {
+    return reply.code(403).send({ error: "Cross-origin request refused" });
+  }
+});
+
 app.addHook("onRequest", async (req, reply) => {
   const guarded = req.url.startsWith("/api/") || req.url.startsWith("/preview/");
   if (!guarded || PUBLIC_PATHS.has(req.url.split("?")[0])) return;
-  if (!getSessionUser(req)) {
-    reply.code(401).send({ error: "Not authenticated" });
+  if (!sessionUser(req)) {
+    return reply.code(401).send({ error: "Not authenticated" });
   }
 });
 

@@ -1,0 +1,119 @@
+// Test helpers: start the real hub (via tsx) on a temp data folder, read its log, call its API with a cookie jar.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+const HUB_CODE = /AppForge-Hub: first login setup code ([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/;
+const APP_CODE = /AppForge-Hub: app .* \(([A-Za-z0-9_-]+)\) first login setup code ([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/;
+
+/**
+ * Starts a hub. Each file uses its own port range (node --test runs files in parallel).
+ * @param {{ port: number, dataDir?: string, env?: Record<string, string> }} opts
+ */
+export async function startHub({ port, dataDir, env = {} }) {
+  dataDir ??= fs.mkdtempSync(path.join(os.tmpdir(), "appforge-"));
+  const webDist = fs.mkdtempSync(path.join(os.tmpdir(), "appforge-web-"));
+  fs.writeFileSync(path.join(webDist, "index.html"), "<html></html>");
+  const childEnv = { ...process.env, PORT: String(port), APPFORGE_DATA_DIR: dataDir, APPFORGE_WEB_DIST: webDist, ...env };
+  for (const k of ["AI_PROVIDER", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL", "TRUSTED_PROXIES", "AUTH_USERNAME", "CORS_ORIGINS"]) {
+    if (!(k in env)) delete childEnv[k];
+  }
+  // One process (tsx as a loader, not its CLI wrapper), so stop() ends the hub itself.
+  const proc = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], { cwd: serverDir, env: childEnv, stdio: ["ignore", "pipe", "pipe"] });
+  const hub = new Hub(proc, `http://127.0.0.1:${port}`, dataDir);
+  for (let i = 0; i < 240; i++) {
+    try {
+      await fetch(hub.base + "/api/auth/status");
+      return hub;
+    } catch {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  proc.kill();
+  throw new Error("server did not start:\n" + hub.log);
+}
+
+export class Hub {
+  constructor(proc, base, dataDir) {
+    this.proc = proc;
+    this.base = base;
+    this.dataDir = dataDir;
+    this.log = "";
+    this.cookie = "";
+    const take = (d) => {
+      this.log += d.toString();
+      if (process.env.TEST_VERBOSE) process.stdout.write(d);
+    };
+    proc.stdout.on("data", take);
+    proc.stderr.on("data", take);
+  }
+
+  stop() {
+    this.proc.kill();
+    this.proc.stdout.destroy();
+    this.proc.stderr.destroy();
+  }
+
+  /** The newest setup code the hub logged for itself, waiting up to 10 s for one after `since` (log length). */
+  async hubCode(since = 0) {
+    return this.#waitFor(() => {
+      const all = [...this.log.slice(since).matchAll(new RegExp(HUB_CODE, "g"))];
+      return all.length ? all[all.length - 1][1] : null;
+    });
+  }
+
+  /** The newest setup code the hub logged for a generated app. */
+  async appCode(projectId, since = 0) {
+    return this.#waitFor(() => {
+      const all = [...this.log.slice(since).matchAll(new RegExp(APP_CODE, "g"))].filter((m) => m[1] === projectId);
+      return all.length ? all[all.length - 1][2] : null;
+    });
+  }
+
+  async #waitFor(fn) {
+    for (let i = 0; i < 100; i++) {
+      const v = fn();
+      if (v) return v;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error("no setup code in the log:\n" + this.log);
+  }
+
+  /**
+   * Calls the hub. Bodies go as JSON; body-less writes send X-AoN-Request: 1 like a script would (S-CSRF-2).
+   * The cookie jar keeps the hub session unless auth is false.
+   */
+  async api(method, url, { body, headers = {}, auth = true, raw = false } = {}) {
+    const h = { ...(body !== undefined ? { "content-type": "application/json" } : { "x-aon-request": "1" }) };
+    if (auth && this.cookie) h.cookie = this.cookie;
+    const r = await fetch(this.base + url, {
+      method,
+      headers: { ...h, ...headers },
+      body: body !== undefined ? (raw ? body : JSON.stringify(body)) : undefined,
+      redirect: "manual",
+    });
+    const buf = Buffer.from(await r.arrayBuffer());
+    const text = buf.toString("utf8");
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      /* not json */
+    }
+    const sc = r.headers.get("set-cookie");
+    if (auth && sc && sc.startsWith("appforge_session=")) this.cookie = sc.split(";")[0];
+    return { status: r.status, json, text, buf, headers: r.headers, setCookie: sc };
+  }
+
+  /** Claims the hub's first account with the logged setup code. */
+  async claim(password = "a-long-password-123", username = "aon0829") {
+    const code = await this.hubCode();
+    const r = await this.api("POST", "/api/auth/setup", { body: { username, code, password, repeat: password } });
+    if (r.status !== 200) throw new Error(`claim failed: ${r.status} ${r.text}`);
+    return r;
+  }
+}
