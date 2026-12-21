@@ -32,12 +32,21 @@ test.after(async () => {
   await hub?.stop();
 });
 
-test("Run, Stop, Delete and Sign out work: no JSON content type without a body", async () => {
+/** A failed run shows what the client sent and the hub's log, so a failure that comes only now and then can be explained. */
+function explain(t) {
+  t.after(() => {
+    if (!t.passed) console.error(`sent: ${JSON.stringify(sent)}\nhub log tail:\n${hub.log.slice(-3000)}`);
+  });
+}
+
+test("Run, Stop, Delete and Sign out work: no JSON content type without a body", async (t) => {
+  explain(t);
   const { id } = await api.createProject("Client app", "");
   assert.equal(sent.at(-1).type, "application/json", "a request with a body is still JSON");
 
   sent = [];
-  assert.equal((await api.runProject(id)).crashed, false);
+  const run = await api.runProject(id);
+  assert.equal(run.crashed, false, `the app crashed on port ${run.port}:\n${run.error}`);
   assert.equal((await api.getProject(id)).running, true);
 
   await api.stopProject(id);
