@@ -3,6 +3,7 @@ import CodeMirror from "@uiw/react-codemirror";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { languageExtensionFor } from "../lib/language";
+import { usePrefersDark } from "../lib/theme";
 
 export default function FileEditor({
   projectId,
@@ -19,6 +20,7 @@ export default function FileEditor({
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
+  const dark = usePrefersDark();
 
   useEffect(() => {
     if (selected) openFile(selected);
@@ -73,40 +75,40 @@ export default function FileEditor({
 
   return (
     <div className="flex flex-1 overflow-hidden">
-      <div className="w-56 overflow-y-auto border-r border-neutral-800 p-2">
+      <div className="w-32 shrink-0 overflow-y-auto lg:w-48 border-r border-line p-2">
         {files.map((f) => (
           <button
             key={f}
             onClick={() => setSelected(f)}
-            className={`block w-full truncate rounded px-2 py-1 text-left font-mono text-xs ${
-              f === selected ? "bg-neutral-800 text-white" : "text-neutral-400 hover:bg-neutral-900"
+            className={`block w-full truncate rounded-md px-2 py-1 text-left font-mono text-xs ${
+              f === selected ? "bg-raised text-ink" : "text-mute hover:bg-raised"
             }`}
           >
             {f}
           </button>
         ))}
       </div>
-      <div className="flex flex-1 flex-col">
-        <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2">
-          <span className="font-mono text-sm text-neutral-300">{selected || "No file selected"}</span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
+          <span className="truncate font-mono text-sm text-ink">{selected || "No file selected"}</span>
           <button
             onClick={save}
             disabled={!selected || !dirty || saving}
-            className="rounded bg-violet-600 px-3 py-1 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-40"
+            className="rounded-lg bg-cta px-3 py-1 text-sm font-medium text-cta-ink hover:bg-cta-hover disabled:opacity-40"
           >
             {saving ? "Saving…" : "Save"}
           </button>
         </div>
-        {error && <p className="px-4 pt-2 text-sm text-red-400">{error}</p>}
+        {error && <p className="px-4 pt-2 text-sm text-bad">{error}</p>}
         <div className="flex-1 overflow-auto">
           {loading || !selected ? (
-            <p className="p-4 text-sm text-neutral-500">{loading ? "Loading…" : "No file selected"}</p>
+            <p className="p-4 text-sm text-mute">{loading ? "Loading…" : "No file selected"}</p>
           ) : (
             <CodeMirror
               key={selected}
               value={content}
               height="100%"
-              theme={oneDark}
+              theme={dark ? oneDark : "light"}
               extensions={languageExtensionFor(selected)}
               basicSetup={{ foldGutter: true, highlightActiveLine: true }}
               onChange={(value) => {

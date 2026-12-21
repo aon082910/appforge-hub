@@ -72,15 +72,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   return (
     <Centered>
-      <form onSubmit={submit} className="w-80 space-y-3 rounded-lg border border-neutral-800 bg-neutral-900 p-6">
-        <h1 className="text-xl font-semibold text-neutral-100">
+      <form onSubmit={submit} className="w-80 max-w-full space-y-3 rounded-2xl border border-line bg-panel p-6 shadow-prompt">
+        <h1 className="text-xl font-semibold text-ink">
           {setupRequired ? "Set your password" : codeStep ? "Second step" : "Sign in"}
         </h1>
         {codeStep && !setupRequired && (
           <>
-            <p className="text-sm text-neutral-400">Enter the 6-digit code from your authenticator app, or a backup code.</p>
+            <p className="text-sm text-mute">Enter the 6-digit code from your authenticator app, or a backup code.</p>
             <input
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-neutral-100"
+              className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
               placeholder="Code"
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -93,16 +93,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
         {!(codeStep && !setupRequired) && (
           <>
         {setupRequired && (
-          <p className="text-sm text-neutral-400">
+          <p className="text-sm text-mute">
             Enter the username (default <code>aon0829</code>), the setup code from the server log (Unraid: Docker &gt;
             AppForgeHub &gt; Logs) and a new password of at least 12 characters. The code works once.
           </p>
         )}
         {setupRequired && !setupLocal && (
-          <p className="text-sm text-amber-400">Setup works only from your local network.</p>
+          <p className="text-sm text-warn">Setup works only from your local network.</p>
         )}
         <input
-          className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-neutral-100"
+          className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
           placeholder="Username"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
@@ -110,7 +110,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         />
         {setupRequired && (
           <input
-            className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-neutral-100"
+            className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
             placeholder="Setup code"
             autoComplete="one-time-code"
             value={code}
@@ -118,7 +118,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           />
         )}
         <input
-          className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-neutral-100"
+          className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
           placeholder={setupRequired ? "New password" : "Password"}
           type="password"
           autoComplete={setupRequired ? "new-password" : "current-password"}
@@ -127,7 +127,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         />
         {setupRequired && (
           <input
-            className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-neutral-100"
+            className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
             placeholder="Repeat new password"
             type="password"
             autoComplete="new-password"
@@ -137,20 +137,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
         )}
           </>
         )}
-        {error && <p className="text-sm text-red-400">{error}</p>}
-        <button className="w-full rounded bg-violet-600 px-3 py-2 font-medium text-white hover:bg-violet-500">
+        {error && <p className="text-sm text-bad">{error}</p>}
+        <button className="w-full rounded-lg bg-cta px-3 py-2 font-medium text-cta-ink hover:bg-cta-hover">
           {setupRequired ? "Save and sign in" : codeStep ? "Continue" : "Sign in"}
         </button>
         {!setupRequired && !codeStep && ssoEnabled && (
           <a
             href="/api/auth/oidc/start"
-            className="block w-full rounded border border-neutral-700 px-3 py-2 text-center text-neutral-200 hover:bg-neutral-800"
+            className="block w-full rounded-lg border border-line bg-panel px-3 py-2 text-center text-ink hover:bg-raised"
           >
             Sign in with single sign-on
           </a>
         )}
         {codeStep && (
-          <button type="button" className="w-full text-sm text-neutral-400 hover:text-neutral-200" onClick={() => (setCodeStep(false), setCode(""), setError(""))}>
+          <button type="button" className="w-full text-sm text-mute hover:text-ink" onClick={() => (setCodeStep(false), setCode(""), setError(""))}>
             Back to sign in
           </button>
         )}
@@ -161,6 +161,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
 function Centered({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-950">{children}</div>
+    <div className="flex min-h-screen items-center justify-center bg-page p-4 text-ink">{children}</div>
   );
 }
