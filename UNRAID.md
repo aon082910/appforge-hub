@@ -39,7 +39,7 @@ in AppForge Hub's Settings set provider = Ollama and base URL to
 | Variable | Default | What it's for |
 |---|---|---|
 | `AUTH_USERNAME` | `aon0829` | First account's username (only used on an empty database) |
-| `TRUSTED_PROXIES` | empty | Reverse-proxy IPs/CIDRs whose forwarding headers are trusted. Leave empty with the Cloudflare tunnel: tunnel traffic then never counts as local |
+| `TRUSTED_PROXIES` | empty | Reverse-proxy IPs/CIDRs whose forwarding headers are trusted. **Set it to the tunnel's address when the Cloudflare tunnel or a proxy is in front** (S-RATE-4: 50 failed sign-ins from one address block that address for every user; behind an unlisted proxy that is everyone). Tunnel traffic never counts as local either way |
 | `CORS_ORIGINS` | empty | Extra origins allowed to write with the session cookie |
 | `APPFORGE_KEY_FILE` | `/config/totp.key` | Key file for the authenticator secret (made at first start; back it up with `/config`) |
 | `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Empty: single sign-on is off |

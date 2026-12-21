@@ -333,7 +333,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (limiter.blocked(key)) return toLogin(reply, "Too many failed sign-ins. Try again in 15 minutes.");
     let begun;
     try {
-      begun = (await sso.getProvider()).oidc.start();
+      begun = await sso.begin();
     } catch (err: any) {
       if (!(err instanceof OIDCError)) throw err;
       limiter.fail(key);
@@ -352,20 +352,20 @@ export async function authRoutes(app: FastifyInstance) {
     const binding = req.cookies?.[sso.BINDING_COOKIE] ?? "";
     reply.header("set-cookie", cookie(req, sso.BINDING_COOKIE, "", 0));
     if (limiter.blocked(key)) return toLogin(reply, "Too many failed sign-ins. Try again in 15 minutes.");
-    let cb;
+    let link;
     let claims;
     try {
-      ({ cb, claims } = await sso.finish(req.query as Record<string, unknown>, binding));
+      ({ claims, link } = await sso.finish(req.query as Record<string, unknown>, binding));
     } catch (err: any) {
       if (!(err instanceof OIDCError)) throw err;
       limiter.fail(key);
       logSignin("single sign-on failed", SSO_LIMIT_NAME, client, err.kind);
       return toLogin(reply, SHOWN[err.kind] || "Single sign-on failed. Try again.");
     }
-    if (cb.link) {
+    if (link) {
       // Hand bind: only for the session that started it; makes no session and changes none.
-      const why = sso.bindByHand(cb.link, sessionUser(req)?.id, claims);
-      const name = second.userById(Number(cb.link))?.username ?? `#${cb.link}`;
+      const why = sso.bindByHand(link, sessionUser(req)?.id, claims);
+      const name = second.userById(Number(link))?.username ?? `#${link}`;
       if (why) {
         limiter.fail(key);
         logSignin("single sign-on bind refused", name, client, why);
@@ -382,7 +382,7 @@ export async function authRoutes(app: FastifyInstance) {
       logSignin("single sign-on refused", String(claims.claims.preferred_username ?? ""), client, "no account bound to this sign-in");
       return toLogin(reply, "This sign-in is not linked to the hub's account. Sign in with the password and link it in Settings.");
     }
-    if (ssoNeedsSecondStep(user.role === "admin", sso.config().providerTwoFactor)) {
+    if (ssoNeedsSecondStep(user.role === "admin", sso.providerTwoFactor())) {
       // The hub's own second step still runs, unless the provider is known to ask for its second factor.
       if (!second.isOn(user)) {
         limiter.fail(key);
@@ -438,7 +438,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (limiter.blocked(key)) return reply.code(429).send({ error: "Too many failed sign-ins. Try again in 15 minutes." });
     let begun;
     try {
-      begun = (await sso.getProvider()).oidc.startLink(String(user.id));
+      begun = await sso.begin(String(user.id));
     } catch (err: any) {
       if (!(err instanceof OIDCError)) throw err;
       limiter.fail(key);

@@ -1,7 +1,7 @@
 # aon-signin (vendored)
 
-Copy of the Node module from the private repo `aon082910/aon-signin`, AoN Sign-In Spec 2.0.1
-(tag `v2.0.1`, commit `9910205`). Files: `node/*.js`, `node/package.json` and
+Copy of the Node module from the private repo `aon082910/aon-signin`, AoN Sign-In Spec 2.1.0
+(tag `v2.1.0`, commit `b038548`). Files: `node/*.js` (with `sso.js`, `seal.js` and `sso.test.js`), `node/package.json` and
 `conformance/cases.json` (as `testdata/cases.json`).
 
 The only change from the tag is the two-line header comment at the top of each `.js` file.
@@ -20,4 +20,6 @@ Where it is used:
   so they load only `setup.js`, `net.js`, `session.js` and `limit.js` and ask the hub (over the
   child-process IPC channel) to hash and verify passwords. A downloaded app that runs on its own
   loads `index.js` and needs `@node-rs/argon2` and `bcryptjs` from its `package.json`.
-- `npm test` in `server/` runs `signin.test.js` with the shared cases.
+- The hub itself also uses the optional `sso.js` (single sign-on client) and `seal.js` (sealed secrets);
+  generated apps do not (`MODULE_FILES` in `server/src/runtime/signin-ipc.ts` lists what they get).
+- `npm test` in `server/` runs `signin.test.js` and `sso.test.js` with the shared cases.

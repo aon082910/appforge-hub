@@ -1,8 +1,12 @@
-// Typed access to the vendored AoN Sign-In module (server/lib/aon-signin, spec 2.0.1).
+// Typed access to the vendored AoN Sign-In module (server/lib/aon-signin, spec 2.1.0).
 // The module is plain JavaScript with JSDoc types; tsc does not read it (it lives outside rootDir),
 // so the parts the hub uses are typed here. The relative path is the same from src/ and dist/.
 // @ts-ignore: vendored JavaScript without a .d.ts, typed by SigninModule below
 import * as mod from "../../lib/aon-signin/index.js";
+// @ts-ignore: the optional parts (single sign-on client, sealed secrets), typed below
+import * as ssoMod from "../../lib/aon-signin/sso.js";
+// @ts-ignore
+import * as sealMod from "../../lib/aon-signin/seal.js";
 
 export type HeadersLike = Record<string, string | string[] | undefined>;
 
@@ -87,7 +91,7 @@ interface SigninModule {
   hashToken(token: string): string;
   sessionCookie(name: string, token: string, secure: boolean, maxAge: number): string;
   SESSION_MAX_AGE: number;
-  Limiter: new (opts?: { max?: number; windowMs?: number; now?: () => number }) => Limiter;
+  Limiter: new (opts?: { max?: number; maxPerClient?: number; windowMs?: number; now?: () => number }) => Limiter;
   limitKey(client: string, username: string): string;
   // Second step (section 12)
   newTOTPSecret(): string;
@@ -112,6 +116,42 @@ interface SigninModule {
 }
 
 export const signin = mod as unknown as SigninModule;
+
+// ---- Optional parts of 2.1: the single sign-on client (sso.js) and sealed secrets (seal.js) -----------------
+
+export interface SSOConfig {
+  issuer: string;
+  clientId: string;
+  clientSecret?: string;
+  redirectUrl: string;
+  scopes?: string[];
+  providerTwoFactor?: boolean;
+}
+
+export interface SSOClient {
+  /** Offer single sign-on only when this is true. */
+  readonly enabled: boolean;
+  /** Why complete settings cannot work, or "". */
+  readonly problem: string;
+  readonly providerTwoFactor: boolean;
+  readonly issuer: string;
+  discover(): Promise<void>;
+  begin(account?: string): Promise<{ url: string; binding: string }>;
+  finish(query: Record<string, unknown>, binding: string): Promise<{ claims: OIDCClaims; link: string }>;
+}
+
+export const SSO = (ssoMod as any).SSO as new (config: SSOConfig, opts?: { cookie?: string }) => SSOClient;
+export const ssoConfigFromEnv = (ssoMod as any).ssoConfigFromEnv as (env?: Record<string, string | undefined>) => SSOConfig;
+
+export interface SealerLike {
+  /** True when fromFile made a new key file. */
+  readonly created: boolean;
+  seal(text: string, account: string): string;
+  open(sealed: string | null | undefined, account: string): string | null;
+}
+
+export const Sealer = (sealMod as any).Sealer as { fromFile(path: string): SealerLike };
+export const keyPath = (sealMod as any).keyPath as (setting: string | undefined, dataDir: string, name?: string) => string;
 
 /** The vendored module's folder. Generated apps get a copy of it in their lib/ folder. */
 export const SIGNIN_MODULE_DIR = new URL("../../lib/aon-signin/", import.meta.url);
