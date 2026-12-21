@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { startHub } from "./helpers.mjs";
 
@@ -62,6 +63,60 @@ test("cross-origin and preview-page requests to the admin API are refused", asyn
   assert.equal((await api("GET", "/api/projects", { headers: { origin: "http://evil.example" } })).status, 403);
   assert.equal((await api("GET", "/api/projects", { headers: { referer: `${BASE}/preview/${projectId}/` } })).status, 403);
   assert.equal((await api("GET", "/api/projects", { headers: { origin: BASE } })).status, 200);
+});
+
+/** Sends the request line exactly as given: fetch() would not send the full-URL form. */
+function rawRequest(method, target, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const { hostname, port } = new URL(BASE);
+    const req = http.request({ hostname, port, method, path: target, headers }, (res) => {
+      let text = "";
+      res.on("data", (d) => (text += d));
+      res.on("end", () => resolve({ status: res.statusCode, text }));
+    });
+    req.on("error", reject);
+    req.end(method === "GET" ? undefined : headers["content-type"] ? "{}" : undefined);
+  });
+}
+
+test("the login cannot be skipped by writing the address another way", async () => {
+  const json = { "content-type": "application/json" };
+  const same = [
+    (p) => p.replace("/api/", "/%61pi/").replace("/preview/", "/%70review/"),
+    (p) => p.replace("/api/", "/ap%69/").replace("/preview/", "/previe%77/"),
+    (p) => BASE + p, // the full-URL request form, which the router also accepts
+  ];
+  const requests = [
+    ["GET", "/api/projects"],
+    ["GET", "/api/settings"],
+    ["GET", "/api/auth/me"],
+    ["GET", `/api/projects/${projectId}`],
+    ["GET", `/api/projects/${projectId}/file?path=server.js`],
+    ["GET", `/api/projects/${projectId}/download`],
+    ["GET", `/preview/${projectId}/`],
+    ["POST", "/api/projects", json],
+    ["PUT", "/api/settings", json],
+    ["PUT", `/api/projects/${projectId}/file`, json],
+    ["POST", `/api/projects/${projectId}/run`, { "x-aon-request": "1" }],
+    ["POST", `/preview/${projectId}/api/items`, json],
+    ["DELETE", `/api/projects/${projectId}`, { "x-aon-request": "1" }],
+  ];
+  for (const [method, url, headers] of requests) {
+    assert.equal((await rawRequest(method, url, headers)).status, 401, `${method} ${url}`);
+    for (const rewrite of same) {
+      const r = await rawRequest(method, rewrite(url), headers);
+      assert.ok(r.status === 401 || r.status === 404, `${method} ${rewrite(url)} -> ${r.status} ${r.text.slice(0, 80)}`);
+    }
+  }
+  // Also with a session: a preview page is only served under /preview/, because the admin API recognises
+  // requests from a preview by that Referer; and the cross-site checks see the same path as the router.
+  for (const url of ["/%61pi/projects", `/%70review/${projectId}/`]) {
+    assert.equal((await rawRequest("GET", url, { cookie })).status, 404, url);
+  }
+  const evil = await rawRequest("GET", "/%61pi/projects", { cookie, origin: "http://evil.example" });
+  assert.ok(evil.status === 403 || evil.status === 404, `cross-site -> ${evil.status}`);
+  assert.equal((await api("GET", `/api/projects/${projectId}`)).status, 200, "nothing was deleted");
+  assert.equal((await api("GET", "/api/projects")).json.length, 1, "nothing was created");
 });
 
 test("a generated app gets no server secrets, no admin cookie, and cannot read the admin database", async () => {
