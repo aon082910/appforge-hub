@@ -7,6 +7,8 @@ import { refreshSigninModule, resetSetupLog, serveSigninRequest } from "./signin
 const RUNTIME_TEMPLATE_DIR = process.env.APPFORGE_RUNTIME_TEMPLATE || path.resolve("./runtime-template");
 const CRASH_DETECT_WINDOW_MS = 900;
 const LOG_LINE_LIMIT = 300;
+/** How long a stopped app may take to exit before it is killed the hard way. */
+const STOP_GRACE_MS = 3000;
 
 interface RunningApp {
   proc: ChildProcess;
@@ -21,6 +23,8 @@ interface RunResult {
 }
 
 const running = new Map<string, RunningApp>();
+/** Apps that were told to stop and have not exited yet. */
+const stopping = new Map<string, Promise<void>>();
 const logs = new Map<string, string[]>();
 
 function appendLog(projectId: string, line: string) {
@@ -121,13 +125,29 @@ export async function startApp(projectId: string, projectDir: string): Promise<R
   return { port, crashed: false };
 }
 
-export function stopApp(projectId: string) {
+/**
+ * Stops an app at once and resolves when its process has exited. Until then it still holds its files: on Windows
+ * the project folder cannot be deleted. An app that ignores SIGTERM is killed after STOP_GRACE_MS.
+ */
+export function stopApp(projectId: string): Promise<void> {
   const app = running.get(projectId);
-  if (!app) return;
-  app.proc.kill();
+  if (!app) return stopping.get(projectId) ?? Promise.resolve();
   running.delete(projectId);
+  const { proc } = app;
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
+  const exited = new Promise<void>((resolve) => {
+    const timer = setTimeout(() => proc.kill("SIGKILL"), STOP_GRACE_MS);
+    proc.once("exit", () => {
+      clearTimeout(timer);
+      if (stopping.get(projectId) === exited) stopping.delete(projectId);
+      resolve();
+    });
+  });
+  stopping.set(projectId, exited);
+  proc.kill();
+  return exited;
 }
 
 export function stopAll() {
-  for (const id of running.keys()) stopApp(id);
+  for (const id of running.keys()) void stopApp(id);
 }

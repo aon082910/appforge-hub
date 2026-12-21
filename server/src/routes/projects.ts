@@ -106,7 +106,7 @@ export async function projectRoutes(app: FastifyInstance) {
       db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(req.params.id);
 
       if (isRunning(req.params.id)) {
-        stopApp(req.params.id);
+        await stopApp(req.params.id);
         await startApp(req.params.id, dir);
       }
 
@@ -115,7 +115,7 @@ export async function projectRoutes(app: FastifyInstance) {
   );
 
   app.delete<{ Params: { id: string } }>("/api/projects/:id", async (req) => {
-    stopApp(req.params.id);
+    await stopApp(req.params.id);
     db.prepare("DELETE FROM projects WHERE id = ?").run(req.params.id);
     fs.rmSync(projectDir(req.params.id), { recursive: true, force: true });
     return { ok: true };
@@ -171,7 +171,7 @@ export async function projectRoutes(app: FastifyInstance) {
           result = await generateApp(provider, history, (t) => reply.raw.write(t), auth);
           writeGeneratedFiles(dir, result.files);
 
-          if (isRunning(req.params.id)) stopApp(req.params.id);
+          if (isRunning(req.params.id)) await stopApp(req.params.id);
           const run = await startApp(req.params.id, dir);
           crashed = run.crashed;
           crashLog = run.error || "";
@@ -236,7 +236,7 @@ export async function projectRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Params: { id: string } }>("/api/projects/:id/stop", async (req) => {
-    stopApp(req.params.id);
+    await stopApp(req.params.id);
     db.prepare("UPDATE projects SET status = 'built' WHERE id = ?").run(req.params.id);
     return { ok: true };
   });

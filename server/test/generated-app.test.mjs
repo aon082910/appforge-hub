@@ -206,3 +206,24 @@ app.get("/api/health"`
   assert.equal(fs.existsSync(path.join(dir, "lib", "aon-signin")), false, "an old app gets no module copy");
   assert.doesNotMatch(fs.readFileSync(path.join(dir, "lib", "auth.js"), "utf8"), /appforge-auth:\s*2/, "chats keep the old prompt");
 });
+
+test("Stop and Delete wait until the app has exited, also when it ignores the stop signal", async () => {
+  const id = (await hub.api("POST", "/api/projects", { body: { name: "Stubborn app" } })).json.id;
+  const dir = path.join(hub.dataDir, "projects", id);
+  // SIGTERM can only be ignored on Linux; on Windows kill() always ends the process.
+  const server = `
+process.on("SIGTERM", () => {});
+require("http").createServer((req, res) => res.end("up")).listen(process.env.PORT);`;
+  assert.equal((await hub.api("PUT", `/api/projects/${id}/file`, { body: { path: "server.js", content: server } })).status, 200);
+  const run = (await hub.api("POST", `/api/projects/${id}/run`)).json;
+  assert.equal(run.crashed, false, run.error);
+  await waitReady(id);
+  assert.equal(await (await fetch(`http://127.0.0.1:${run.port}/`)).text(), "up");
+
+  assert.equal((await hub.api("POST", `/api/projects/${id}/stop`)).status, 200);
+  await assert.rejects(fetch(`http://127.0.0.1:${run.port}/`), "the port is free as soon as Stop answers");
+
+  assert.equal((await hub.api("POST", `/api/projects/${id}/run`)).json.crashed, false);
+  assert.equal((await hub.api("DELETE", `/api/projects/${id}`)).status, 200);
+  assert.equal(fs.existsSync(dir), false);
+});
