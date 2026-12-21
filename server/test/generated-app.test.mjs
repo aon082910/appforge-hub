@@ -25,8 +25,9 @@ test.after(() => hub.stop());
 
 /** The app passed its crash window; wait until it answers through the preview (loading takes longer under --permission). */
 async function waitReady(id, sub = "") {
+  const base = await hub.previewUrl(id);
   for (let i = 0; i < 100; i++) {
-    const r = await fetch(`${hub.base}/preview/${id}/${sub}`, { headers: { cookie: hub.cookie } });
+    const r = await fetch(base + sub);
     if (r.status !== 502) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -42,18 +43,14 @@ async function newRunningApp(name) {
   return id;
 }
 
-/** Calls the app through the hub preview, with the hub session and the app's own cookie jar. */
-function appClient(id) {
-  let appCookie = "";
+/** Calls the app like its own page in a browser: an opaque origin, so "Origin: null" and never a cookie. */
+async function appClient(id) {
+  const base = await hub.previewUrl(id);
   return {
-    get cookie() {
-      return appCookie;
-    },
     async call(method, sub, { body, headers = {} } = {}) {
-      const cookies = [hub.cookie, appCookie].filter(Boolean).join("; ");
-      const r = await fetch(`${hub.base}/preview/${id}/${sub}`, {
+      const r = await fetch(base + sub, {
         method,
-        headers: { cookie: cookies, ...(body ? { "content-type": "application/json" } : { "x-aon-request": "1" }), ...headers },
+        headers: { origin: "null", "sec-fetch-site": "cross-site", ...(body ? { "content-type": "application/json" } : {}), ...headers },
         body: body ? JSON.stringify(body) : undefined,
         redirect: "manual",
       });
@@ -64,9 +61,7 @@ function appClient(id) {
       } catch {
         /* html */
       }
-      const sc = r.headers.get("set-cookie");
-      if (sc) appCookie = sc.split(";")[0];
-      return { status: r.status, json, text, setCookie: sc };
+      return { status: r.status, json, text, setCookie: r.headers.get("set-cookie") };
     },
   };
 }
@@ -77,7 +72,7 @@ test("a fresh app enforces the new login: setup code in the hub log only, local 
   for (const f of ["lib/auth.js", "lib/aon-signin/setup.js", "lib/aon-signin/index.js", "lib/aon-signin/package.json"]) {
     assert.ok(fs.existsSync(path.join(dir, f)), `scaffolded ${f}`);
   }
-  const app = appClient(id);
+  const app = await appClient(id);
 
   assert.equal((await app.call("GET", "api/health")).status, 200);
   assert.equal((await app.call("GET", "api/whoami")).status, 401, "protected route before sign-in");
@@ -105,12 +100,13 @@ test("a fresh app enforces the new login: setup code in the hub log only, local 
 
   const claimed = await app.call("POST", "api/auth/setup", { body });
   assert.equal(claimed.status, 200, claimed.text);
-  assert.match(claimed.setCookie, new RegExp(`^afapp_${id}=[A-Za-z0-9_-]{43}; Max-Age=2592000; HttpOnly; SameSite=Lax; Path=/preview/${id}/$`));
+  assert.equal(claimed.setCookie, null, "the app's session cookie stays on the hub");
   assert.deepEqual((await app.call("GET", "api/whoami")).json, { username: "aon0829" });
   assert.equal((await app.call("POST", "api/auth/setup", { body })).status, 400, "claimed only once");
 
   // Cross-site writes to the app are refused.
-  assert.equal((await app.call("POST", "api/auth/logout", { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
+  assert.equal((await app.call("POST", "api/auth/logout", { headers: { origin: "http://evil.example" } })).status, 403);
+  assert.equal((await app.call("GET", "api/whoami")).status, 200, "still signed in");
 
   // argon2id hash and SHA-256 session in the app's own database; the hub's AI key never reached the app.
   const db = new DatabaseSync(path.join(dir, "data.sqlite"), { readOnly: true });
@@ -138,13 +134,14 @@ http.createServer((req, res) => {
 }).listen(process.env.PORT);`;
   assert.equal((await hub.api("PUT", `/api/projects/${id}/file`, { body: { path: "server.js", content: server } })).status, 200);
   await waitReady(id);
-  const r = await fetch(`${hub.base}/preview/${id}/`, { headers: { cookie: `${hub.cookie}; afapp_${id}=mine; afapp_other=no; x=1` } });
+  const base = await hub.previewUrl(id);
+  const r = await fetch(base, { headers: { cookie: `${hub.cookie}; afapp_${id}=mine; afapp_other=no; x=1` } });
   const seen = await r.json();
-  assert.equal(seen.cookie, `afapp_${id}=mine`);
+  assert.equal(seen.cookie, `afapp_${id}=ok`, "the value the app set earlier, and nothing the browser sent");
   assert.equal(seen.host, new URL(hub.base).host, "the app sees the hub's Host (S-CSRF-1)");
   assert.equal(seen.xff, "");
-  assert.equal(r.headers.get("set-cookie"), `afapp_${id}=ok; Path=/preview/${id}/`);
-  const far = await (await fetch(`${hub.base}/preview/${id}/`, { headers: { cookie: hub.cookie, "cf-connecting-ip": "203.0.113.9" } })).json();
+  assert.equal(r.headers.get("set-cookie"), null);
+  const far = await (await fetch(base, { headers: { "cf-connecting-ip": "203.0.113.9" } })).json();
   assert.equal(far.xff, "127.0.0.1", "not local to the hub: the app gets a forwarding header");
   assert.ok(fs.existsSync(dir));
 });

@@ -57,6 +57,8 @@ Back up `/config` first (on Unraid: copy `/mnt/user/appdata/appforge-hub`). 0.2.
 
 Apps made with 0.2.0 or later get the same sign-in: their first account is `AUTH_USERNAME`, claimed with a setup code that appears in **the hub's** log (`app "<name>" (<id>) first login setup code ...`), from the local network only. Each app has its own accounts and its own `/signin` page; an admin can add users, and self-registration stays off unless the admin turns it on. Passwords are hashed by the hub (argon2id), because generated apps run in a sandbox that blocks native modules.
 
+An app's pages run in a browser sandbox, apart from the hub: code in an app cannot use the hub's API with your sign-in, and one app cannot reach another. This needs no extra port. In the sandbox `localStorage` and `sessionStorage` are emptied at every page load, and `document.cookie`, IndexedDB and service workers do not work, so an app must keep its data in its own database. After a restart of the hub you sign in to each app once more. Open an app in its own tab at `/preview/<id>/`; the address it changes to is private to your sign-in and stops working when you sign out.
+
 Generated apps do not get the second step or single sign-on: those are for the hub's own account.
 
 Apps made before 0.2.0 keep their old login code and keep working unchanged. They do not get the new sign-in by rebuilding the image: create a new project and ask for the app again (or copy its files over) to move it to the new sign-in.

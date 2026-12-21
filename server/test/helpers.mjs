@@ -161,6 +161,13 @@ export class Hub {
     return { status: r.status, json, text, buf, headers: r.headers, setCookie: sc, location: r.headers.get("location") ?? "" };
   }
 
+  /** The address a browser ends up at for a running app's preview: with this hub session's ticket in it, no cookie needed. */
+  async previewUrl(id) {
+    const r = await fetch(`${this.base}/preview/${id}/`, { headers: { cookie: this.cookie }, redirect: "manual" });
+    if (r.status !== 302) throw new Error(`no preview address: ${r.status} ${await r.text()}`);
+    return this.base + r.headers.get("location");
+  }
+
   /** Claims the hub's first account with the logged setup code. */
   async claim(password = "a-long-password-123", username = "aon0829") {
     const code = await this.hubCode();

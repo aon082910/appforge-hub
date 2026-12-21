@@ -198,15 +198,16 @@ test("a generated app behind the hub: the address cap counts all remote clients 
   const id = (await hub.api("POST", "/api/projects", { body: { name: "Cap app" } })).json.id;
   const run = await hub.api("POST", `/api/projects/${id}/run`);
   assert.equal(run.status, 200, run.text);
+  const preview = await hub.previewUrl(id);
   for (let i = 0; i < 100; i++) {
-    const r = await fetch(`${hub.base}/preview/${id}/api/health`, { headers: { cookie: hub.cookie } });
+    const r = await fetch(`${preview}api/health`);
     if (r.status !== 502) break;
     await new Promise((r2) => setTimeout(r2, 100));
   }
   const call = (name, client) =>
-    fetch(`${hub.base}/preview/${id}/api/auth/login`, {
+    fetch(`${preview}api/auth/login`, {
       method: "POST",
-      headers: { cookie: hub.cookie, "content-type": "application/json", origin: hub.base, "x-forwarded-for": client },
+      headers: { "content-type": "application/json", origin: "null", "x-forwarded-for": client },
       body: JSON.stringify({ username: name, password: "not-the-password-0" }),
     }).then((r) => r.status);
   for (let i = 0; i < 50; i++) assert.equal(await call(`spray${i % 5}`, "203.0.113.7"), 401, `try ${i}`);
