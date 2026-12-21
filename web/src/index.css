@@ -1,7 +1,77 @@
 @import "tailwindcss";
 
+/* Look: Lovable. Rules in DESIGN.md (repo root).
+   Pages use only the names below (bg-page, text-ink, border-line ...), never raw Tailwind grays,
+   so the light and dark theme both follow the system. */
 :root {
   color-scheme: light dark;
+  --page: #fbfaf8;
+  --side: #f7f6f1;
+  --panel: #ffffff;
+  --raised: #eeece5;
+  --field: #ffffff;
+  --line: #e8e5de;
+  --control: #8c877d;
+  --ink: #1b1b1b;
+  --mute: #6b675f;
+  --cta: #1e1e1e;
+  --cta-ink: #fafafa;
+  --cta-hover: #3a3936;
+  --bubble: #eeece5;
+  --ok: #1a7a3c;
+  --bad: #b42318;
+  --bad-soft: #fdeceb;
+  --bad-line: #f3c6c2;
+  --warn: #8a5a00;
+  --focus: #1e1e1e;
+  --prompt-shadow: 0 0 0 1px rgb(15 23 42 / 0.06), 0 2px 8px rgb(15 23 42 / 0.06), 0 12px 24px -12px rgb(0 0 0 / 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #191918;
+    --side: #141413;
+    --panel: #232321;
+    --raised: #2f2e2b;
+    --field: #232321;
+    --line: #353430;
+    --control: #7a766c;
+    --ink: #f5f4f0;
+    --mute: #a8a39a;
+    --cta: #f5f4f0;
+    --cta-ink: #1b1b1b;
+    --cta-hover: #dedcd5;
+    --bubble: #2f2e2b;
+    --ok: #6fcf8e;
+    --bad: #ff8a80;
+    --bad-soft: #3a1e1c;
+    --bad-line: #5c2a27;
+    --warn: #f0c060;
+    --focus: #f5f4f0;
+    --prompt-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 24px -12px rgb(0 0 0 / 0.6);
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-side: var(--side);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-field: var(--field);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-cta: var(--cta);
+  --color-cta-ink: var(--cta-ink);
+  --color-cta-hover: var(--cta-hover);
+  --color-bubble: var(--bubble);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-bad-line: var(--bad-line);
+  --color-warn: var(--warn);
+  --shadow-prompt: var(--prompt-shadow);
 }
 
 html, body, #root {
@@ -10,5 +80,12 @@ html, body, #root {
 
 body {
   margin: 0;
-  font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+  background: var(--page);
+  color: var(--ink);
+  font-family: "Camera Plain", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type Security } from "../lib/api";
 
-const input = "w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2 text-neutral-100";
-const secondary = "rounded bg-neutral-800 px-4 py-2 font-medium text-neutral-200 hover:bg-neutral-700";
+const input = "w-full rounded-lg border border-control bg-field px-3 py-2 text-ink";
+const secondary = "rounded-lg border border-line bg-panel px-4 py-2 font-medium text-ink hover:bg-raised";
 
 /**
  * The hub account's second step with an authenticator app (AoN Sign-In 2.0.1, section 12) and its single sign-on
@@ -52,7 +52,7 @@ export function SecurityPanel() {
       <h2 className="text-xl font-semibold">Second step</h2>
       {!security.totp && !enrol && (
         <>
-          <p className="text-sm text-neutral-400">
+          <p className="text-sm text-mute">
             Off. With it on, signing in asks for a code from an authenticator app (Aegis, 2FAS, Google Authenticator and
             others) after the password.
           </p>
@@ -84,14 +84,14 @@ export function SecurityPanel() {
             });
           }}
         >
-          <p className="text-sm text-neutral-300">Scan the code with the app, or type the key in. Then enter the 6-digit code it shows.</p>
+          <p className="text-sm text-ink">Scan the code with the app, or type the key in. Then enter the 6-digit code it shows.</p>
           {enrol.qr && <div className="w-52 bg-white" dangerouslySetInnerHTML={{ __html: enrol.qr }} />}
-          <p className="text-sm text-neutral-300">
+          <p className="text-sm text-ink">
             Key: <code className="select-all">{enrol.secret}</code>
           </p>
           <input className={input} placeholder="Code from the app" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
           <div className="flex gap-2">
-            <button className="rounded bg-violet-600 px-4 py-2 font-medium text-white hover:bg-violet-500">Turn on</button>
+            <button className="rounded-lg bg-cta px-4 py-2 font-medium text-cta-ink hover:bg-cta-hover">Turn on</button>
             <button type="button" className={secondary} onClick={() => setEnrol(null)}>
               Cancel
             </button>
@@ -100,11 +100,11 @@ export function SecurityPanel() {
       )}
       {backup && (
         <div className="space-y-2">
-          <p className="text-sm text-neutral-300">
+          <p className="text-sm text-ink">
             <strong>Backup codes.</strong> Each works once, in place of a code from the app. Keep them somewhere safe: they
             are shown only now.
           </p>
-          <pre className="rounded bg-neutral-900 p-3 text-sm">{backup.join("\n")}</pre>
+          <pre className="rounded-lg bg-raised p-3 text-sm">{backup.join("\n")}</pre>
           <button className={secondary} onClick={() => setBackup(null)}>
             I have saved them
           </button>
@@ -112,7 +112,7 @@ export function SecurityPanel() {
       )}
       {security.totp && (
         <div className="space-y-3">
-          <p className="text-sm text-neutral-400">
+          <p className="text-sm text-mute">
             On. {security.backupCodesLeft} backup code{security.backupCodesLeft === 1 ? "" : "s"} left.
             {security.backupCodesLeft < 3 ? " Make a new set soon." : ""}
           </p>
@@ -128,7 +128,7 @@ export function SecurityPanel() {
           </div>
           {security.ssoEnabled && (
             <div className="space-y-2 pt-2">
-              <p className="text-sm text-neutral-400">
+              <p className="text-sm text-mute">
                 Single sign-on: {security.ssoBound ? "linked to this account." : "not linked."} Linking needs the password and a
                 current code from the app (not a backup code), in a session signed in with the password.
               </p>
@@ -145,7 +145,7 @@ export function SecurityPanel() {
           )}
         </div>
       )}
-      {msg && <p className="text-sm text-neutral-300">{msg}</p>}
+      {msg && <p className="text-sm text-ink">{msg}</p>}
     </div>
   );
 }

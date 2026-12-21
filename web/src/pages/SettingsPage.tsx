@@ -74,15 +74,15 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-xl p-8">
       <h2 className="mb-4 text-xl font-semibold">AI provider</h2>
-      <p className="mb-6 text-sm text-neutral-400">
+      <p className="mb-6 text-sm text-mute">
         Choose a cloud API for the best results, or point at a local model for fully offline use. Ollama and
         llama.cpp are used through their OpenAI-compatible endpoints.
       </p>
-      <form onSubmit={save} className="space-y-4 rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+      <form onSubmit={save} className="space-y-4 rounded-2xl border border-line bg-panel p-5 shadow-prompt">
         <div>
-          <label className="mb-1 block text-sm text-neutral-400">Provider</label>
+          <label className="mb-1 block text-sm text-mute">Provider</label>
           <select
-            className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2"
+            className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
             value={provider}
             onChange={(e) => setProvider(e.target.value)}
           >
@@ -96,12 +96,12 @@ export function SettingsPage() {
 
         {NEEDS_KEY.has(provider) && (
           <div>
-            <label className="mb-1 block text-sm text-neutral-400">
-              API key {apiKeySet && <span className="text-green-400">(already set — leave blank to keep)</span>}
+            <label className="mb-1 block text-sm text-mute">
+              API key {apiKeySet && <span className="text-ok">(already set — leave blank to keep)</span>}
             </label>
             <input
               type="password"
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2"
+              className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={apiKeySet ? "••••••••" : "sk-…"}
@@ -111,13 +111,13 @@ export function SettingsPage() {
 
         {NEEDS_BASE_URL.has(provider) && (
           <div>
-            <label className="mb-1 block text-sm text-neutral-400">
+            <label className="mb-1 block text-sm text-mute">
               Base URL
               {provider === "ollama" && " (e.g. http://ollama:11434 or http://192.168.1.50:11434)"}
               {provider === "llamacpp" && " (e.g. http://llamacpp:8080)"}
             </label>
             <input
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2"
+              className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder={
@@ -133,9 +133,9 @@ export function SettingsPage() {
 
         {provider !== "none" && (
           <div>
-            <label className="mb-1 block text-sm text-neutral-400">Model</label>
+            <label className="mb-1 block text-sm text-mute">Model</label>
             <input
-              className="w-full rounded border border-neutral-700 bg-neutral-800 px-3 py-2"
+              className="w-full rounded-lg border border-control bg-field px-3 py-2 text-ink"
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder={
@@ -151,25 +151,25 @@ export function SettingsPage() {
           </div>
         )}
 
-        {error && <p className="text-sm text-red-400">{error}</p>}
-        {saved && <p className="text-sm text-green-400">Saved.</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
+        {saved && <p className="text-sm text-ok">Saved.</p>}
         {testResult &&
           (testResult.ok ? (
-            <p className="text-sm text-green-400">
+            <p className="text-sm text-ok">
               Connected — model replied: <span className="font-mono">{testResult.reply}</span>
             </p>
           ) : (
-            <p className="text-sm text-red-400">Connection failed: {testResult.error}</p>
+            <p className="text-sm text-bad">Connection failed: {testResult.error}</p>
           ))}
         <div className="flex gap-2">
-          <button className="rounded bg-violet-600 px-4 py-2 font-medium text-white hover:bg-violet-500">
+          <button className="rounded-lg bg-cta px-4 py-2 font-medium text-cta-ink hover:bg-cta-hover">
             Save
           </button>
           <button
             type="button"
             onClick={testConnection}
             disabled={testing || provider === "none"}
-            className="rounded bg-neutral-800 px-4 py-2 font-medium text-neutral-200 hover:bg-neutral-700 disabled:opacity-50"
+            className="rounded-lg border border-line bg-panel px-4 py-2 font-medium text-ink hover:bg-raised disabled:opacity-50"
           >
             {testing ? "Testing…" : "Test Connection"}
           </button>
