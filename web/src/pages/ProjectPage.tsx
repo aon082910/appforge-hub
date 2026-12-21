@@ -212,6 +212,9 @@ export function ProjectPage() {
                 key={previewKey}
                 title="preview"
                 src={`/preview/${project.id}/`}
+                // Never add allow-same-origin: the app's code could then use the hub's API as you. The server sends
+                // the same list as a CSP (server/src/routes/preview.ts), which also covers a preview in its own tab.
+                sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock"
                 className="h-full w-full border-0"
               />
             ) : (

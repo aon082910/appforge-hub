@@ -63,7 +63,8 @@ once more after the update; projects, chats and AI keys are kept.
 
 - Generated apps run as child Node processes **inside this container** on
   internal ports 4100–4999 and are reverse-proxied through the same WebUI
-  port — nothing else needs to be exposed or port-forwarded.
+  port — nothing else needs to be exposed or port-forwarded. Their pages run in
+  a browser sandbox, so an app's code cannot use the hub with your sign-in.
 - Set `AI_PROVIDER` / `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL` as container
   variables to pre-configure a provider at first boot; the Settings page can
   still override them afterward (values saved there take precedence).

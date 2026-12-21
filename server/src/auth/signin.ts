@@ -121,6 +121,16 @@ export function endSession(req: { raw: IncomingMessage; cookies?: Record<string,
   return sessionCookie(COOKIE_NAME, "", isHttps(req), 0);
 }
 
+/** Whether a session, given by its stored hash, is still valid (S-SESS-4: sign-out and password changes end it). */
+export function sessionAlive(tokenHash: string): boolean {
+  return !!db
+    .prepare(
+      `SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ? AND s.expires_at > ? AND u.password_hash != ''`
+    )
+    .get(tokenHash, now());
+}
+
 /** The signed-in user for this request, or null. The account must still exist and have a password. */
 export function sessionUser(req: { cookies?: Record<string, string | undefined> }): SessionUser | null {
   const token = req.cookies?.[COOKIE_NAME];

@@ -41,7 +41,8 @@ ${authVersion === 2 ? AUTH_V2 : AUTH_V1}
 - Dependencies already installed and available to require(): ${authVersion === 2 ? DEPS_V2 : DEPS_V1}, plus the built-in node:sqlite. Do not use any other npm package — there is no network access to install more at runtime.
 - server.js must read the port from process.env.PORT and call app.listen(port).
 - Static frontend files go under public/ and are served automatically by express.static in the starter server.js (keep that line if you keep server.js's structure, or replicate it).
-- The app is shown inside AppForge Hub under /preview/<id>/, so the frontend must use relative URLs ('api/items', 'signin', 'style.css'), never ones that start with '/'.
+- The app is shown inside AppForge Hub under a longer path, so the frontend must use relative URLs ('api/items', 'signin', 'style.css'), never ones that start with '/'.
+- The app's pages run in a browser sandbox. localStorage and sessionStorage are emptied at every page load, and document.cookie, IndexedDB and service workers do not work: keep everything that must last in the SQLite database, through the app's API.
 - Keep the frontend as plain HTML/CSS/JS (no build step is run) unless the user explicitly asks for something else.
 
 Respond in EXACTLY this plain-text format — no JSON, no markdown code fences around the whole response:

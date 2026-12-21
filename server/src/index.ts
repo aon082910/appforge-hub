@@ -5,7 +5,7 @@ import staticPlugin from "@fastify/static";
 import Fastify, { type FastifyRequest } from "fastify";
 import { corsOrigins, ensureSetupCode, info, proxies, seedFirstAccount, sessionUser } from "./auth/signin.js";
 import { authRoutes } from "./routes/auth.js";
-import { previewRoutes } from "./routes/preview.js";
+import { isPreviewPreflight, previewRoutes, sendPreflight, withoutTicket } from "./routes/preview.js";
 import { projectRoutes } from "./routes/projects.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { stopAll } from "./runtime/runner.js";
@@ -30,7 +30,19 @@ ensureSetupCode();
 loadKey(); // the key file for authenticator secrets (S-2FA-2), made at the first start
 await warmUp();
 
-const app = Fastify({ logger: true });
+const app = Fastify({
+  logger: {
+    serializers: {
+      // Fastify's own fields; a preview ticket in the address never reaches the log.
+      req: (r) => ({ method: r.method, url: withoutTicket(r.url), host: r.host, remoteAddress: r.ip, remotePort: r.socket?.remotePort }),
+    },
+  },
+});
+
+// Before the CORS plugin, which would answer a preview's preflight itself when CORS_ORIGINS is set.
+app.addHook("onRequest", async (req, reply) => {
+  if (isPreviewPreflight(req)) return sendPreflight(req, reply);
+});
 
 // Same-origin only: the web UI is served by this server. Set CORS_ORIGINS (comma separated; the older APPFORGE_CORS_ORIGIN
 // is still read when it is empty) to allow others.
@@ -38,15 +50,15 @@ await app.register(cors, { origin: corsOrigins.length ? corsOrigins : false, cre
 await app.register(cookie);
 
 // AoN Sign-In S-CSRF-6: pages that post send Referrer-Policy: same-origin, never no-referrer (a browser on a
-// plain-HTTP LAN address sends no Sec-Fetch-Site, so the write check relies on a real Origin). Answers that set
-// their own policy keep it: preview pages send unsafe-url so the admin API can tell requests from a preview.
+// plain-HTTP LAN address sends no Sec-Fetch-Site, so the write check relies on a real Origin).
 app.addHook("onSend", async (_req, reply, payload) => {
   if (!reply.hasHeader("referrer-policy")) reply.header("referrer-policy", "same-origin");
   return payload;
 });
 
 /**
- * The guarded part of the hub a request belongs to, "" for the public web UI. The route the router matched decides,
+ * The guarded part of the hub a request belongs to, "" for the public web UI and for /preview-app/, where the
+ * ticket in the address is the key (routes/preview.ts). The route the router matched decides,
  * not the raw URL: the router decodes the path (/%61pi/ is /api/) and accepts a full URL as the request target, so a
  * check on req.url alone can be walked around. The raw URL only adds requests that match no route.
  */
@@ -57,22 +69,22 @@ function area(req: FastifyRequest): "/api/" | "/preview/" | "" {
   return "";
 }
 
-// Guarded routes answer only under their plain address. So a preview page always has /preview/ in its Referer,
-// which the next check relies on.
+// Guarded routes answer only under their plain address.
 app.addHook("onRequest", async (req, reply) => {
   const prefix = area(req);
   if (prefix && !req.url.startsWith(prefix)) return reply.code(404).send({ error: "Not found" });
 });
 
-// The admin API is for the admin UI only. Generated apps run on this same origin under /preview/, so a request to
-// /api/ that comes from a preview page, or from another site, is refused.
+// The admin API is for the admin UI only: a request that comes from another site is refused. Preview pages have an
+// opaque origin (routes/preview.ts), so they count as another site and send no cookies. The Referer check is only a
+// second line: a page chooses its own Referer, so it never keeps out code that runs on this origin.
 app.addHook("onRequest", async (req, reply) => {
   if (area(req) !== "/api/") return;
   const referer = String(req.headers.referer ?? "");
   const origin = String(req.headers.origin ?? "");
   let fromPreview = false;
   try {
-    fromPreview = !!referer && new URL(referer).pathname.startsWith("/preview/");
+    fromPreview = !!referer && /^\/preview(-app)?\//.test(new URL(referer).pathname);
   } catch {
     /* bad referer: ignore */
   }
@@ -84,9 +96,8 @@ app.addHook("onRequest", async (req, reply) => {
   }
 });
 
-// AoN Sign-In S-CSRF-1, 2, 4, 6: every write to the API or a preview, sign-in included. Same-origin browser
+// AoN Sign-In S-CSRF-1, 2, 4, 6: every write to the API, sign-in included. Same-origin browser
 // requests pass on Origin / Sec-Fetch-Site; scripts that send neither must send JSON or X-AoN-Request: 1.
-// This runs next to the preview check above, never instead of it: a preview page is same-origin.
 app.addHook("onRequest", async (req, reply) => {
   if (!area(req) || SAFE_METHODS.has(req.method)) return;
   if (!proxies.checkWrite(info(req), corsOrigins)) {
@@ -109,7 +120,7 @@ await app.register(previewRoutes);
 const webDist = path.resolve(process.env.APPFORGE_WEB_DIST || "../web/dist");
 await app.register(staticPlugin, { root: webDist, wildcard: false });
 app.setNotFoundHandler((req, reply) => {
-  if (req.url.startsWith("/api/") || req.url.startsWith("/preview/")) {
+  if (/^\/(api|preview|preview-app)\//.test(req.url)) {
     reply.code(404).send({ error: "Not found" });
     return;
   }
