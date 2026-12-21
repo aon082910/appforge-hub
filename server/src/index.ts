@@ -32,8 +32,8 @@ await warmUp();
 
 const app = Fastify({ logger: true });
 
-// Same-origin only: the web UI is served by this server. Set CORS_ORIGINS (or the older APPFORGE_CORS_ORIGIN,
-// comma separated) to allow others.
+// Same-origin only: the web UI is served by this server. Set CORS_ORIGINS (comma separated; the older APPFORGE_CORS_ORIGIN
+// is still read when it is empty) to allow others.
 await app.register(cors, { origin: corsOrigins.length ? corsOrigins : false, credentials: true });
 await app.register(cookie);
 

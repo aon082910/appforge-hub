@@ -18,9 +18,9 @@ if (parsed.bad.length) {
   console.log(`AppForge-Hub: TRUSTED_PROXIES entries ignored (not an IP or CIDR): ${parsed.bad.join(", ")}`);
 }
 
-// Extra full origins that may write with the session cookie (CORS_ORIGINS in the spec). The hub already
-// had APPFORGE_CORS_ORIGIN for its CORS list, so both names work.
-export const corsOrigins = String(process.env.CORS_ORIGINS || process.env.APPFORGE_CORS_ORIGIN || "")
+// Extra full origins that may write with the session cookie (CORS_ORIGINS, S-CSRF-8). The hub's old name
+// APPFORGE_CORS_ORIGIN is still read, but only when CORS_ORIGINS is empty.
+export const corsOrigins = ([process.env.CORS_ORIGINS, process.env.APPFORGE_CORS_ORIGIN].map((v) => String(v ?? "").trim()).find(Boolean) ?? "")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
