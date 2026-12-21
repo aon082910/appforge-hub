@@ -1,4 +1,4 @@
-// Vendored from aon082910/aon-signin node/setup.js, AoN Sign-In Spec 2.0.1 (tag v2.0.1, commit 9910205).
+// Vendored from aon082910/aon-signin node/setup.js, AoN Sign-In Spec 2.1.0 (tag v2.1.0, commit b038548).
 // Do not edit here: fix it in aon-signin and copy it in again together with testdata/cases.json.
 
 // One-time first-login setup code (S-SETUP-2..9). Port of go/signin/setup.go.

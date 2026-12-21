@@ -1,4 +1,4 @@
-// Vendored from aon082910/aon-signin node/index.js, AoN Sign-In Spec 2.0.1 (tag v2.0.1, commit 9910205).
+// Vendored from aon082910/aon-signin node/index.js, AoN Sign-In Spec 2.1.0 (tag v2.1.0, commit b038548).
 // Do not edit here: fix it in aon-signin and copy it in again together with testdata/cases.json.
 
 // aon-signin: Node reference module of the AoN Sign-In Spec (SPEC.md in the repo root).
