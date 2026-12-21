@@ -22,8 +22,8 @@ Image: [allornothing/appforge-hub](https://hub.docker.com/r/allornothing/appforg
 | `/config` | `/mnt/user/appdata/appforge-hub` | Database and generated apps |
 | `AI_PROVIDER` | `none` | Also settable in Settings. Add `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` as needed |
 | `AUTH_USERNAME` | `aon0829` | Username of the first account. Used only when the database has no account yet |
-| `TRUSTED_PROXIES` | empty | Comma list of reverse-proxy IPs or CIDRs whose forwarding headers are trusted. Leave empty for a Cloudflare tunnel (see below) |
-| `CORS_ORIGINS` | empty | Extra full origins allowed to call the API with the session cookie (old name `APPFORGE_CORS_ORIGIN` still works) |
+| `TRUSTED_PROXIES` | empty | Comma list of reverse-proxy IPs or CIDRs whose forwarding headers are trusted. **Set it behind a Cloudflare tunnel or proxy** (see below) |
+| `CORS_ORIGINS` | empty | Extra full origins allowed to call the API with the session cookie |
 | `APPFORGE_KEY_FILE` | `/config/totp.key` | Key file for the authenticator secret (made at first start; back it up with `/config`) |
 | `OIDC_ISSUER` | empty | Single sign-on provider address (for example `https://auth.example.com`). Empty: single sign-on is off |
 | `OIDC_CLIENT_ID` | empty | The hub's client ID at the provider |
@@ -45,7 +45,9 @@ Forgot the password: run `docker exec appforge-hub /entrypoint.sh node dist/cli.
 
 **Single sign-on (OpenID Connect).** Off by default. It turns on when `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URL` are set (plus `OIDC_CLIENT_SECRET` for a confidential client); the sign-in page then shows **Sign in with single sign-on**. The hub never makes an account from single sign-on and never matches one by name: turn on the second step, then in **Settings > Second step** enter the password and a current code and choose **Link single sign-on to this account**. After that the hub's account may sign in either way. By default the hub still asks for its own code after single sign-on; set `OIDC_PROVIDER_2FA=on` only if the hub's client at the provider requires the provider's own second factor (Authelia: `authorization_policy: two_factor`). An Authelia client for the hub uses `redirect_uris: [https://<hub address>/api/auth/oidc/callback]`, `scopes: [openid, profile]` and `token_endpoint_auth_method: client_secret_post`; keep the provider reachable from the container and out of Cloudflare Access.
 
-Behind a Cloudflare tunnel, the tunnel connects from `127.0.0.1` or the Docker bridge and adds forwarding headers, so those requests never count as local and cannot use the setup code. Do not set an "HTTP Host Header" override on the tunnel route, or every sign-in gets 403. A reverse proxy that rewrites `Host` must be listed in `TRUSTED_PROXIES` and send `X-Forwarded-Host`.
+Behind a Cloudflare tunnel, the tunnel connects from `127.0.0.1` or the Docker bridge and adds forwarding headers, so those requests never count as local and cannot use the setup code. **Set `TRUSTED_PROXIES` to the proxy's own address when a Cloudflare tunnel or any reverse proxy is in front of the hub.** Since AoN Sign-In 2.1.0 (S-RATE-4), 50 failed sign-ins from one address in 15 minutes block that address for every username. Behind a proxy that is not listed, every visitor has the proxy's address, so 50 failures by anyone block sign-in for everyone, you included, for up to 15 minutes. To find the address, sign in once through the proxy and read `client=` on the `sign-in ok` line in the log. Leave it empty only when people reach the hub directly. Apps the hub generates and runs see every request from the hub itself: their sign-in limiter cannot tell remote visitors apart, so 50 failed sign-ins by anyone block that app's sign-in for 15 minutes.
+
+Do not set an "HTTP Host Header" override on the tunnel route, or every sign-in gets 403. A reverse proxy that rewrites `Host` must be listed in `TRUSTED_PROXIES` and send `X-Forwarded-Host`.
 
 ### Upgrading from 0.1.x
 
