@@ -2,7 +2,7 @@ import path from "node:path";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import staticPlugin from "@fastify/static";
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import { corsOrigins, ensureSetupCode, info, proxies, seedFirstAccount, sessionUser } from "./auth/signin.js";
 import { authRoutes } from "./routes/auth.js";
 import { previewRoutes } from "./routes/preview.js";
@@ -45,10 +45,29 @@ app.addHook("onSend", async (_req, reply, payload) => {
   return payload;
 });
 
+/**
+ * The guarded part of the hub a request belongs to, "" for the public web UI. The route the router matched decides,
+ * not the raw URL: the router decodes the path (/%61pi/ is /api/) and accepts a full URL as the request target, so a
+ * check on req.url alone can be walked around. The raw URL only adds requests that match no route.
+ */
+function area(req: FastifyRequest): "/api/" | "/preview/" | "" {
+  for (const prefix of ["/api/", "/preview/"] as const) {
+    if (req.routeOptions.url?.startsWith(prefix) || req.url.startsWith(prefix)) return prefix;
+  }
+  return "";
+}
+
+// Guarded routes answer only under their plain address. So a preview page always has /preview/ in its Referer,
+// which the next check relies on.
+app.addHook("onRequest", async (req, reply) => {
+  const prefix = area(req);
+  if (prefix && !req.url.startsWith(prefix)) return reply.code(404).send({ error: "Not found" });
+});
+
 // The admin API is for the admin UI only. Generated apps run on this same origin under /preview/, so a request to
 // /api/ that comes from a preview page, or from another site, is refused.
 app.addHook("onRequest", async (req, reply) => {
-  if (!req.url.startsWith("/api/")) return;
+  if (area(req) !== "/api/") return;
   const referer = String(req.headers.referer ?? "");
   const origin = String(req.headers.origin ?? "");
   let fromPreview = false;
@@ -69,16 +88,14 @@ app.addHook("onRequest", async (req, reply) => {
 // requests pass on Origin / Sec-Fetch-Site; scripts that send neither must send JSON or X-AoN-Request: 1.
 // This runs next to the preview check above, never instead of it: a preview page is same-origin.
 app.addHook("onRequest", async (req, reply) => {
-  const guarded = req.url.startsWith("/api/") || req.url.startsWith("/preview/");
-  if (!guarded || SAFE_METHODS.has(req.method)) return;
+  if (!area(req) || SAFE_METHODS.has(req.method)) return;
   if (!proxies.checkWrite(info(req), corsOrigins)) {
     return reply.code(403).send({ error: "Cross-origin request refused" });
   }
 });
 
 app.addHook("onRequest", async (req, reply) => {
-  const guarded = req.url.startsWith("/api/") || req.url.startsWith("/preview/");
-  if (!guarded || PUBLIC_PATHS.has(req.url.split("?")[0])) return;
+  if (!area(req) || PUBLIC_PATHS.has(req.routeOptions.url ?? "")) return;
   if (!sessionUser(req)) {
     return reply.code(401).send({ error: "Not authenticated" });
   }
