@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { startHub } from "./helpers.mjs";
 
 // security.test.mjs uses 18500-18899; node --test runs files in parallel, so stay clear of it.
@@ -95,12 +96,49 @@ test("update project files: write, read back, and bad paths are refused", async 
   assert.equal((await api("PUT", `/api/projects/${projectId}/file`, { body: { path: "a.txt" } })).status, 400);
 });
 
+/** The files of a zip by name, read through its central directory, with sizes and checksums verified. */
+function unzip(buf) {
+  const files = {};
+  const end = buf.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
+  assert.notEqual(end, -1, "zip is complete");
+  let at = buf.readUInt32LE(end + 16);
+  for (let n = buf.readUInt16LE(end + 10); n > 0; n--) {
+    assert.equal(buf.readUInt32LE(at), 0x02014b50, "central directory entry");
+    const [method, crc, packed, size] = [buf.readUInt16LE(at + 10), buf.readUInt32LE(at + 16), buf.readUInt32LE(at + 20), buf.readUInt32LE(at + 24)];
+    const [nameLen, extraLen, commentLen] = [28, 30, 32].map((o) => buf.readUInt16LE(at + o));
+    const local = buf.readUInt32LE(at + 42);
+    const name = buf.toString("utf8", at + 46, at + 46 + nameLen);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(start, start + packed);
+    const data = method === 8 ? zlib.inflateRawSync(raw) : raw;
+    assert.equal(data.length, size, name);
+    assert.equal(zlib.crc32(data), crc, name);
+    files[name] = data;
+    at += 46 + nameLen + extraLen + commentLen;
+  }
+  return files;
+}
+
 test("download gives a zip of the project", async () => {
+  const dir = path.join(dataDir, "projects", projectId);
+  fs.mkdirSync(path.join(dir, "node_modules", "x"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "node_modules", "x", "index.js"), "x");
+  fs.writeFileSync(path.join(dir, "data.sqlite"), "private data");
+  fs.writeFileSync(path.join(dir, "empty.txt"), "");
   const d = await api("GET", `/api/projects/${projectId}/download`);
   assert.equal(d.status, 200);
   assert.equal(d.headers.get("content-type"), "application/zip");
   assert.match(d.headers.get("content-disposition"), /todo-app\.zip/);
-  assert.equal(d.buf.subarray(0, 2).toString(), "PK");
+  const files = unzip(d.buf);
+  // Every project file, sub-folders included, byte for byte; never node_modules or the app's database.
+  const wanted = fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => path.relative(dir, path.join(e.parentPath, e.name)).replaceAll("\\", "/"))
+    .filter((n) => !n.startsWith("node_modules/") && !n.startsWith("data.sqlite"));
+  assert.deepEqual(Object.keys(files).sort(), wanted.sort());
+  assert.ok(wanted.includes("server.js") && wanted.some((n) => n.startsWith("public/")), wanted.join(","));
+  for (const n of wanted) assert.ok(files[n].equals(fs.readFileSync(path.join(dir, n))), n);
 });
 
 test("AI settings: chat needs a provider; a saved key is never sent back and a blank one keeps it", async () => {
